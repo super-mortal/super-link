@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -11,6 +11,8 @@ import {
   FileQuestion,
   FileText,
   Folder,
+  Maximize2,
+  Minimize2,
   Plus,
   RefreshCw,
   RotateCw,
@@ -34,7 +36,9 @@ import { normalizedSourceURL } from '@/components/Table/Fields/moduleItem.ts';
 import { TagPath } from '@/components/EditItem/TagPath.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
 import { SkillMarkdown } from '@/components/Skill/SkillMarkdown.tsx';
+import { SkillToc } from '@/components/Skill/SkillToc.tsx';
 import { copyText } from '@/lib/copyText.ts';
+import { parseFrontmatter, parseSkillHeadings } from '@/lib/skillMarkdown.ts';
 import { cn, getColorClass, normalizeQuery } from '@/lib/utils.ts';
 import type { SkillDetailType } from '@/lib/types.ts';
 
@@ -48,6 +52,9 @@ type PendingActionType = 'check' | 'update' | 'export' | 'delete' | null;
 
 /** SKILL.md 展示模式：以 Markdown 渲染或直接看原文 */
 type MarkdownViewType = 'rendered' | 'raw';
+
+/** scroll spy 阈值：标题越过滚动容器顶部 120px 视为「当前章节」（与原型一致） */
+const SCROLL_SPY_OFFSET = 120;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -250,7 +257,11 @@ export const SkillDetail = observer(() => {
   const [markdownView, setMarkdownView] = useState<MarkdownViewType>('rendered');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [hasDescriptionOverflow, setHasDescriptionOverflow] = useState(false);
+  const [isFocusMode, setIsFocusMode] = useState(false);
+  const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null);
   const descriptionRef = useRef<HTMLParagraphElement | null>(null);
+  // 页面（SKILL.md 所在）滚动容器：目录 sticky / scroll spy 都相对它计算
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -288,9 +299,11 @@ export const SkillDetail = observer(() => {
     void loadDetail();
   }, [loadDetail]);
 
-  // 切换 Skill 时复位描述展开态，避免上一页的展开状态带到下一页
+  // 切换 Skill 时复位描述展开态 / 专注阅读，避免上一页状态带到下一页
   useEffect(() => {
     setIsDescriptionExpanded(false);
+    setIsFocusMode(false);
+    setActiveHeadingId(null);
   }, [skillID]);
 
   // 描述默认 2 行截断（R13）：只有真正溢出时才显示「展开 / 收起」，短描述不占额外高度。
@@ -315,6 +328,65 @@ export const SkillDetail = observer(() => {
 
     return () => observer.disconnect();
   }, [isLoading, isDescriptionExpanded, detail]);
+
+  // 目录数据来自正文（frontmatter 已剥离），与 SkillMarkdown 渲染的锚点 id 同源（R13）
+  const markdownBody = useMemo(() => parseFrontmatter(detail?.content ?? '').body, [detail]);
+  const tocItems = useMemo(() => parseSkillHeadings(markdownBody), [markdownBody]);
+  const showToc = markdownView === 'rendered' && tocItems.length >= 2;
+
+  // scroll spy：监听页面滚动容器，按标题相对容器顶部的位置高亮当前章节（R13）。
+  // 用 rAF 节流，避免每个 scroll 事件都强制同步布局；滚动到底部强制高亮最后一节。
+  useEffect(() => {
+    const container = scrollContainerRef.current;
+
+    if (container === null || !showToc) {
+      return;
+    }
+
+    let frame = 0;
+
+    const syncActive = () => {
+      frame = 0;
+      const containerTop = container.getBoundingClientRect().top;
+      let currentId: string | null = null;
+
+      for (const item of tocItems) {
+        const heading = container.querySelector<HTMLElement>(`[data-skill-heading="${item.id}"]`);
+        if (heading === null) {
+          continue;
+        }
+        if (heading.getBoundingClientRect().top - containerTop <= SCROLL_SPY_OFFSET) {
+          currentId = item.id;
+        } else {
+          break;
+        }
+      }
+
+      // 末尾内容不满一屏时最后一个标题到不了阈值线，到底部直接高亮最后一节
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 8) {
+        currentId = tocItems[tocItems.length - 1]?.id ?? currentId;
+      }
+
+      setActiveHeadingId(currentId);
+    };
+
+    const onScroll = () => {
+      if (frame === 0) {
+        frame = window.requestAnimationFrame(syncActive);
+      }
+    };
+
+    container.addEventListener('scroll', onScroll, { passive: true });
+    // 切换渲染 / 原文 / 专注模式后布局变化，先同步一次当前章节
+    syncActive();
+
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      if (frame !== 0) {
+        window.cancelAnimationFrame(frame);
+      }
+    };
+  }, [showToc, tocItems, isFocusMode]);
 
   // 直接进入详情（非列表跳转）时没有历史记录，退回列表页
   const goBack = () => {
@@ -428,9 +500,24 @@ export const SkillDetail = observer(() => {
     await copyText(content);
   };
 
+  // 目录点击只在页面滚动容器内滚动到对应标题，不改路由；同步高亮避免等待 scroll 事件
+  const scrollToHeading = (id: string) => {
+    const container = scrollContainerRef.current;
+    const heading = container?.querySelector<HTMLElement>(`[data-skill-heading="${id}"]`);
+
+    if (container === null || container === undefined || heading === null || heading === undefined) {
+      return;
+    }
+
+    const offset =
+      heading.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop - 8;
+    container.scrollTo({ top: offset, behavior: 'smooth' });
+    setActiveHeadingId(id);
+  };
+
   return (
     <Dashboard>
-      <div className="no-scrollbar h-full overflow-y-auto">
+      <div ref={scrollContainerRef} className="no-scrollbar h-full overflow-y-auto">
         <div className="mx-auto w-full max-w-[1600px] p-5">
           <div className="mb-4 flex items-center gap-2">
             <SidebarToggler />
@@ -511,8 +598,8 @@ export const SkillDetail = observer(() => {
             </div>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="bg-card rounded-lg border p-5 lg:col-span-2">
+          <div className={cn('mt-4 grid grid-cols-1 gap-4', !isFocusMode && 'lg:grid-cols-3')}>
+            <div className={cn('bg-card rounded-lg border p-5', !isFocusMode && 'lg:col-span-2')}>
               <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-3">
                 <FileText className="text-muted-foreground size-4" />
                 <span className="text-[13px] font-medium">SKILL.md</span>
@@ -540,6 +627,17 @@ export const SkillDetail = observer(() => {
                   <Button
                     variant="ghost"
                     size="icon-sm"
+                    onClick={() => setIsFocusMode((previous) => !previous)}
+                    className={cn(isFocusMode && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary')}
+                    title={isFocusMode ? '退出专注阅读' : '专注阅读（隐藏右侧信息栏）'}
+                    aria-label={isFocusMode ? '退出专注阅读' : '专注阅读'}
+                    aria-pressed={isFocusMode}
+                  >
+                    {isFocusMode ? <Minimize2 /> : <Maximize2 />}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     onClick={copyMarkdown}
                     title="复制 SKILL.md"
                     aria-label="复制 SKILL.md"
@@ -548,6 +646,22 @@ export const SkillDetail = observer(() => {
                   </Button>
                 </div>
               </div>
+              {isFocusMode && showToc && (
+                // 专注阅读隐藏了右侧信息栏，目录回到正文顶部，默认收起（R13）
+                <details className="bg-muted/30 mb-3 rounded-md border">
+                  <summary className="text-muted-foreground cursor-pointer px-3 py-2 text-[12px] select-none">
+                    目录
+                  </summary>
+                  <div className="border-t px-1 py-1">
+                    <SkillToc
+                      items={tocItems}
+                      activeId={activeHeadingId}
+                      onSelect={scrollToHeading}
+                      className="max-h-64"
+                    />
+                  </div>
+                </details>
+              )}
               {content.trim() === '' ? (
                 <p className="text-muted-foreground text-[13px]">暂无 SKILL.md 内容</p>
               ) : markdownView === 'raw' ? (
@@ -560,102 +674,112 @@ export const SkillDetail = observer(() => {
               )}
             </div>
 
-            <div className="flex flex-col gap-4">
-              <div className="bg-card rounded-lg border p-4">
-                <div className="mb-3 text-[13px] font-medium">基本信息</div>
-                <div className="flex flex-col gap-2.5 text-[13px]">
-                  <InfoRow label="来源">
-                    {skill.source_type === 'github' && skill.source_url ? (
-                      <a
-                        href={normalizedSourceURL(skill.source_url)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="hover:text-foreground font-mono text-[12px] break-all underline underline-offset-2"
-                      >
-                        {skill.source_url}
-                      </a>
-                    ) : (
-                      <span className="text-[12px]">本地上传</span>
-                    )}
-                  </InfoRow>
-                  <InfoRow label="指纹">
-                    <span className="font-mono text-[12px] break-all">{skill.fingerprint || '—'}</span>
-                  </InfoRow>
-                  <InfoRow label="安装时间">
-                    <span className="text-[12px]">{skill.installed_at || '—'}</span>
-                  </InfoRow>
-                  <InfoRow label="最近检查">
-                    <span className="text-[12px]">{lastCheckAt ?? '未检查'}</span>
-                  </InfoRow>
-                </div>
-              </div>
-
-              <div className="bg-card rounded-lg border p-4">
-                <div className="mb-3 text-[13px] font-medium">标签</div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {tagIDs.map((tagID) => {
-                    const tag = store.tags[tagID];
-                    if (!tag) {
-                      return null;
-                    }
-
-                    return (
-                      <Badge
-                        key={tagID}
-                        variant="outline"
-                        className="gap-1.5 py-0.5 pr-1 pl-2 text-[11.5px] font-medium"
-                      >
-                        <span className={cn('size-2 shrink-0 rounded-full', getColorClass(tag.color))} />
-                        <span className="max-w-40 truncate" title={tag.fullPath.replaceAll('\\/', '/')}>
-                          {tag.fullPath.replaceAll('\\/', '/')}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`移除标签 ${tag.title}`}
-                          onClick={() => void applyTags(tagIDs.filter((id) => id !== tagID))}
-                          className="hover:text-foreground opacity-60 transition-opacity hover:opacity-100"
+            {!isFocusMode && (
+              <div className="flex flex-col gap-4">
+                <div className="bg-card rounded-lg border p-4">
+                  <div className="mb-3 text-[13px] font-medium">基本信息</div>
+                  <div className="flex flex-col gap-2.5 text-[13px]">
+                    <InfoRow label="来源">
+                      {skill.source_type === 'github' && skill.source_url ? (
+                        <a
+                          href={normalizedSourceURL(skill.source_url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="hover:text-foreground font-mono text-[12px] break-all underline underline-offset-2"
                         >
-                          <X className="size-3" />
-                        </button>
-                      </Badge>
-                    );
-                  })}
-                  <AddTagPopover selectedTagIDs={tagIDs} onChange={applyTags} disabled={isBusy} />
+                          {skill.source_url}
+                        </a>
+                      ) : (
+                        <span className="text-[12px]">本地上传</span>
+                      )}
+                    </InfoRow>
+                    <InfoRow label="指纹">
+                      <span className="font-mono text-[12px] break-all">{skill.fingerprint || '—'}</span>
+                    </InfoRow>
+                    <InfoRow label="安装时间">
+                      <span className="text-[12px]">{skill.installed_at || '—'}</span>
+                    </InfoRow>
+                    <InfoRow label="最近检查">
+                      <span className="text-[12px]">{lastCheckAt ?? '未检查'}</span>
+                    </InfoRow>
+                  </div>
                 </div>
-              </div>
 
-              <div className="bg-card rounded-lg border p-4">
-                <div className="mb-3 text-[13px] font-medium">文件</div>
-                <div className="flex flex-col gap-1 text-[13px]">
-                  {files.length === 0 ? (
-                    <p className="text-muted-foreground px-2 text-xs">暂无文件</p>
-                  ) : (
-                    files.map((file) => (
-                      <button
-                        key={file.name}
-                        type="button"
-                        onClick={() =>
-                          toast.info(`暂不支持在线预览 ${file.name.replace(/\/$/, '')}`, { position: 'top-center' })
-                        }
-                        className="hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
-                      >
-                        {file.type === 'dir' ? (
-                          <Folder className="text-muted-foreground size-3.5 shrink-0" />
-                        ) : (
-                          <FileIcon className="text-muted-foreground size-3.5 shrink-0" />
-                        )}
-                        <span className="min-w-0 truncate font-mono text-[12px]">{file.name}</span>
-                        {typeof file.count === 'number' && (
-                          <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
-                            {file.count} 个文件
+                <div className="bg-card rounded-lg border p-4">
+                  <div className="mb-3 text-[13px] font-medium">标签</div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {tagIDs.map((tagID) => {
+                      const tag = store.tags[tagID];
+                      if (!tag) {
+                        return null;
+                      }
+
+                      return (
+                        <Badge
+                          key={tagID}
+                          variant="outline"
+                          className="gap-1.5 py-0.5 pr-1 pl-2 text-[11.5px] font-medium"
+                        >
+                          <span className={cn('size-2 shrink-0 rounded-full', getColorClass(tag.color))} />
+                          <span className="max-w-40 truncate" title={tag.fullPath.replaceAll('\\/', '/')}>
+                            {tag.fullPath.replaceAll('\\/', '/')}
                           </span>
-                        )}
-                      </button>
-                    ))
-                  )}
+                          <button
+                            type="button"
+                            aria-label={`移除标签 ${tag.title}`}
+                            onClick={() => void applyTags(tagIDs.filter((id) => id !== tagID))}
+                            className="hover:text-foreground opacity-60 transition-opacity hover:opacity-100"
+                          >
+                            <X className="size-3" />
+                          </button>
+                        </Badge>
+                      );
+                    })}
+                    <AddTagPopover selectedTagIDs={tagIDs} onChange={applyTags} disabled={isBusy} />
+                  </div>
                 </div>
+
+                <div className="bg-card rounded-lg border p-4">
+                  <div className="mb-3 text-[13px] font-medium">文件</div>
+                  <div className="flex flex-col gap-1 text-[13px]">
+                    {files.length === 0 ? (
+                      <p className="text-muted-foreground px-2 text-xs">暂无文件</p>
+                    ) : (
+                      files.map((file) => (
+                        <button
+                          key={file.name}
+                          type="button"
+                          onClick={() =>
+                            toast.info(`暂不支持在线预览 ${file.name.replace(/\/$/, '')}`, { position: 'top-center' })
+                          }
+                          className="hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
+                        >
+                          {file.type === 'dir' ? (
+                            <Folder className="text-muted-foreground size-3.5 shrink-0" />
+                          ) : (
+                            <FileIcon className="text-muted-foreground size-3.5 shrink-0" />
+                          )}
+                          <span className="min-w-0 truncate font-mono text-[12px]">{file.name}</span>
+                          {typeof file.count === 'number' && (
+                            <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
+                              {file.count} 个文件
+                            </span>
+                          )}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {showToc && (
+                  // 目录放在「文件」卡片下方；≥1024px 时 sticky 跟随滚动（R13）
+                  <div className="bg-card rounded-lg border p-4 lg:sticky lg:top-4">
+                    <div className="mb-3 text-[13px] font-medium">目录</div>
+                    <SkillToc items={tocItems} activeId={activeHeadingId} onSelect={scrollToHeading} />
+                  </div>
+                )}
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

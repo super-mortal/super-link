@@ -97,32 +97,33 @@ export const AppSidebar = observer(({ ...props }: AppSidebarProps) => {
   // 服务器监控同为独立路由（决策 D5）：在 /servers 下侧栏分区切换为「分组」
   const isServersRoute = location.pathname.startsWith('/servers');
 
-  // 侧栏模块计数需要 Skill 数据，书签列表页只加载 items/tags，这里补齐一次
+  // 侧栏模块计数需要 Skill 数据，书签列表页只加载 items/tags，这里补齐一次（R20：走 ensure* 去重）
   React.useEffect(() => {
-    store.fetchSkills();
+    void store.ensureSkillsLoaded();
   }, [store]);
 
   // 待办徽章显示未完成数、概览筛选显示两行计数：任意模块下都要准确，挂载时补齐一次
-  // （依赖只有 store，同一挂载周期内只拉一次；后续增删改由待办模块自身刷新）
+  // （R20：走 ensure*，与待办外壳同帧请求会复用同一个在途 Promise）
   React.useEffect(() => {
-    void store.fetchTodos();
+    void store.ensureTodosLoaded();
   }, [store]);
 
   // 平台计数只需要账号列表的元数据（平台名 + 条数），不解密任何字段，锁定态也加载（PRD §10.1）；
-  // 账号库未初始化时接口返回 409，直接跳过
+  // 账号库未初始化时接口返回 409，直接跳过。
+  // 已解锁时列表页（AccountVaultList）会按 URL 筛选条件自行拉取（ensureAccountsLoaded 带参数），
+  // 侧栏不再发无参全量请求，避免同一资源两次拉取、也避免全量结果覆盖带筛选的列表（R20）
   React.useEffect(() => {
-    if (isAccountsRoute && vault.initialized === true) {
-      store.fetchAccounts();
+    if (isAccountsRoute && vault.initialized === true && !vault.unlocked) {
+      void store.ensureAccountsLoaded();
     }
-  }, [isAccountsRoute, vault.initialized, store]);
+  }, [isAccountsRoute, vault.initialized, vault.unlocked, store]);
 
   // 服务器分组计数与列表数据：进入服务器路由时拉一次（与账号库平台计数同款处理）；
-  // 同时拉分组字典，侧栏按 sort 顺序渲染、为 0 的分组也展示（refinements-v0.1.2 §3.3），
-  // 沿用 store.serverListParams 里保留的筛选条件，离开再返回不丢失
+  // ensureServersLoaded 同时拉分组字典（侧栏按 sort 顺序渲染、为 0 的分组也展示，
+  // refinements-v0.1.2 §3.3），沿用 store.serverListParams 里保留的筛选条件，离开再返回不丢失
   React.useEffect(() => {
     if (isServersRoute) {
-      void store.fetchServerGroups();
-      void store.fetchServers(store.serverListParams);
+      void store.ensureServersLoaded();
     }
   }, [isServersRoute, store]);
 

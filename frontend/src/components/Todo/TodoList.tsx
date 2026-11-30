@@ -58,8 +58,8 @@ export const TodoList = observer(() => {
   const store = useContext(StoreContext);
   const { searchParams } = useUrlState();
 
-  /** 首屏加载态：进入待办模块时拉一次全量列表（首版不分页，PRD §8） */
-  const [initialLoaded, setInitialLoaded] = useState(false);
+  /** 首屏加载态（R20 缓存感知）：store 已有待办缓存时直接渲染，只有无数据才闪骨架 */
+  const [initialLoaded, setInitialLoaded] = useState(() => store.todosLoaded);
   /** 布局按场景记忆（refinements-v0.1.3 R9）：layout-todos，首次进入用模块默认卡片 */
   const [layout, setLayout] = useState<LayoutType>(() =>
     getSavedLayoutPreferenceForScope('todos', MODULES.todos.defaultLayout ?? 'cards')
@@ -75,14 +75,12 @@ export const TodoList = observer(() => {
     // 切模块会卸载本组件：用 active 标记避免卸载后 setState
     let active = true;
 
-    const load = async () => {
-      await store.fetchTodos();
+    // 与侧栏徽章同帧请求时复用同一个在途 Promise（R20）
+    void store.ensureTodosLoaded().finally(() => {
       if (active) {
         setInitialLoaded(true);
       }
-    };
-
-    void load();
+    });
 
     return () => {
       active = false;

@@ -20,25 +20,25 @@ v0.1.2 上线后收集到一批体验问题：线上服务器分组行的悬浮�
 | 编号 | 决策 | 影响范围 | 状态 |
 | --- | --- | --- | --- |
 | R1 | 服务器分组行悬浮时三点与计数重叠是线上实现缺陷，以原型行为为准直接修复：行（含三点自身）hover 或菜单展开期间计数保持隐藏 | `SidebarFilterRow`、`lib/sidebarRow.ts` | 生产已修 |
-| R2 | 书签默认布局改为**卡片**；仅在本地没有任何布局偏好时生效，已有偏好与 Skill 不变 | `ModuleList` 布局初值、原型 `state.layoutByModule.bookmarks` | 原型已改，生产待实施 |
-| R3 | 批量操作条整体上移（`bottom: 5dvh → 4.75rem`），与分页「共 N 条项目」保持净空 | `BulkActionControls`、原型 `.bulkbar` | 原型已改，生产待实施 |
-| R4 | 书签表单把**网址**移到**标题**上方（新建 / 编辑 / `/create-item` 共用同一表单） | `EditItemForm`、原型 `openEditModal` | 原型已改，生产待实施 |
-| R5 | 待办取消「今天 / 昨天 / 更早」日期分段，只保留「未完成 / 已完成」两段；列表布局单一分组、最新在上 | `TodoList`、`lib/todoFormat.ts`、原型 `todoListHtml`；本文档取代 [todo.md](todo.md) 的 T8 / §5.3（原文档保持不动） | 原型已改，生产待实施 |
-| R6 | 所有顶部提示（toast）左上角增加关闭按钮，点击立即消失，不必等自动超时 | 原型 `.toast`、线上 sonner `closeButton` | 原型已改，生产待实施 |
-| R7 | 待办搜索框占满工具栏中间区域（与书签搜索同款 `flex-1`，去掉 `max-w-72`） | `TodoToolbar`、原型 `todoToolbarHtml` | 原型已符合，生产待实施 |
-| R8 | 「随手记」**并入待办模块**（侧栏显示名统一为「记事」），不新增侧栏入口；工具栏左侧「待办 / 随手记」页签 | `TodoList`、`TodoToolbar`、原型待办外壳 | 原型 v4 已出，待确认排版 |
-| R9 | **视图偏好统一按模块记忆**：书签 / Skill / 账号库 / 待办 / 随手记 / 服务器各自记住上次视图，首次进入用默认值 | `lib/utils.ts`、`ModuleList`、`AccountVaultList`、`TodoList`、`ServerListPage` | 原型已改，生产待实施 |
-| R10 | **Skills 首次进入默认卡片**（与书签一致），已有偏好继续生效 | `ModuleList` 布局初值 | 原型已改，生产待实施 |
-| R11 | **Skills 切换回来整页闪一下**：定位为切换瞬间仍带着上一个模块的搜索 / 筛选 / 分页 / 列可见性状态；确认按方案 A（`Table` 按 module 重挂载）修复 | `ModuleList`（Table 挂载方式） | 方案已确认，待实施 |
-| R12 | **表格视图（第三个视图）可读性优化**：收窄固定列、描述两行截断、标签单行、减少横向滚动 | `moduleColumns.tsx`、`TableLayout`、原型 `.tbl-skills` | 原型已改，生产待实施 |
-| R13 | **Skill 详情头部长描述与 SKILL.md 渲染**：描述 2 行截断可展开、操作固定右侧；SKILL.md 剥离 frontmatter + 渲染 / 原文 + 复制 + 标题目录 + 专注阅读 + 阅读视觉优化 | `SkillDetail`、原型 `viewDetail` | 原型已改，生产待实施 |
-| R14 | **「更新到最新」流程**：刚检查完且已是最新时不再发起网络更新，直接提示；后端区分「已是最新」与「更新成功」 | `SkillDetail`、`SkillsUpdateController` | 原型已改，生产待实施 |
-| R15 | **网络设置「测试连接」误报**：HEAD 探测与真实 git clone 路径不一致，改为 `git ls-remote` 探测 | `SettingsNetworkTestController`、`SettingsNetwork`、原型文案 | 原型文案已改，生产待实施 |
-| R16 | **记住上次选择的板块**：刷新后回到上次的侧栏模块（含服务器 / 账号库），不再固定回书签 | `mainStore` / `AppSidebar`、原型 `state.module` 初值 | 原型已改，生产待实施 |
+| R2 | 书签默认布局改为**卡片**；仅在本地没有任何布局偏好时生效，已有偏好与 Skill 不变 | `ModuleList` 布局初值、原型 `state.layoutByModule.bookmarks` | 生产已实施 |
+| R3 | 批量操作条整体上移（`bottom: 5dvh → 4.75rem`），与分页「共 N 条项目」保持净空 | `BulkActionControls`、原型 `.bulkbar` | 生产已实施 |
+| R4 | 书签表单把**网址**移到**标题**上方（新建 / 编辑 / `/create-item` 共用同一表单） | `EditItemForm`、原型 `openEditModal` | 生产已实施 |
+| R5 | 待办取消「今天 / 昨天 / 更早」日期分段，只保留「未完成 / 已完成」两段；列表布局单一分组、最新在上 | `TodoList`、`lib/todoFormat.ts`、原型 `todoListHtml`；本文档取代 [todo.md](todo.md) 的 T8 / §5.3（原文档保持不动） | 生产已实施 |
+| R6 | 所有顶部提示（toast）左上角增加关闭按钮，点击立即消失，不必等自动超时 | 原型 `.toast`、线上 sonner `closeButton` | 生产已实施 |
+| R7 | 待办搜索框占满工具栏中间区域（与书签搜索同款 `flex-1`，去掉 `max-w-72`） | `TodoToolbar`、原型 `todoToolbarHtml` | 生产已实施 |
+| R8 | 「随手记」**并入待办模块**（侧栏显示名统一为「记事」），不新增侧栏入口；工具栏左侧「待办 / 随手记」页签 | `TodoList`、`TodoToolbar`、原型待办外壳 | 生产已实施 |
+| R9 | **视图偏好统一按模块记忆**：书签 / Skill / 账号库 / 待办 / 随手记 / 服务器各自记住上次视图，首次进入用默认值 | `lib/utils.ts`、`ModuleList`、`AccountVaultList`、`TodoList`、`ServerListPage` | 生产已实施 |
+| R10 | **Skills 首次进入默认卡片**（与书签一致），已有偏好继续生效 | `ModuleList` 布局初值 | 生产已实施 |
+| R11 | **Skills 切换回来整页闪一下**：定位为切换瞬间仍带着上一个模块的搜索 / 筛选 / 分页 / 列可见性状态；确认按方案 A（`Table` 按 module 重挂载）修复 | `ModuleList`（Table 挂载方式） | 生产已实施 |
+| R12 | **表格视图（第三个视图）可读性优化**：收窄固定列、描述两行截断、标签单行、减少横向滚动 | `moduleColumns.tsx`、`TableLayout`、原型 `.tbl-skills` | 生产已实施 |
+| R13 | **Skill 详情头部长描述与 SKILL.md 渲染**：描述 2 行截断可展开、操作固定右侧；SKILL.md 剥离 frontmatter + 渲染 / 原文 + 复制 + 标题目录 + 专注阅读 + 阅读视觉优化 | `SkillDetail`、原型 `viewDetail` | 生产已实施 |
+| R14 | **「更新到最新」流程**：刚检查完且已是最新时不再发起网络更新，直接提示；后端区分「已是最新」与「更新成功」 | `SkillDetail`、`SkillsUpdateController` | 生产已实施 |
+| R15 | **网络设置「测试连接」误报**：HEAD 探测与真实 git clone 路径不一致，改为 `git ls-remote` 探测 | `SettingsNetworkTestController`、`SettingsNetwork`、原型文案 | 生产已实施 |
+| R16 | **记住上次选择的板块**：刷新后回到上次的侧栏模块（含服务器 / 账号库），不再固定回书签 | `mainStore` / `AppSidebar`、原型 `state.module` 初值 | 生产已实施 |
 | R17 | **设置页分区顺序与原型对齐**：认证 → 账号库 → 网络 → 集成 → 导入 → 分组 → 数据备份 → 关于 | `SettingsDialog` | 生产已改 |
-| R18 | **内置常用加速前缀预设**：ghfast.top / gh-proxy.org / gh-proxy.com，点选填入、可手改 | `SettingsNetwork`、原型网络分区 | 原型已改，生产待实施 |
-| R19 | **新增出站代理（HTTP / SOCKS5）并扩大作用范围**：git、GitHub API、版本检查、Watchtower 调用统一走代理 | `Config`、`GitHelper`、`SettingsNetwork*`、`util-functions` | 原型 + 文档，生产待实施 |
-| R20 | **跨路由切换整页闪烁的统一修复**：账号库 ↔ 服务器等页面切换时不再重挂侧栏 / 重复拉取 / 闪 Loading | `Dashboard`、`ModuleList`、`AccountVaultList`、`ServerListPage`、`AppSidebar` | 仅文档，待实施 |
+| R18 | **内置常用加速前缀预设**：ghfast.top / gh-proxy.org / gh-proxy.com，点选填入、可手改 | `SettingsNetwork`、原型网络分区 | 生产已实施 |
+| R19 | **新增出站代理（HTTP / SOCKS5）并扩大作用范围**：git、GitHub API、版本检查、Watchtower 调用统一走代理 | `Config`、`GitHelper`、`SettingsNetwork*`、`util-functions` | 生产已实施 |
+| R20 | **跨路由切换整页闪烁的统一修复**：账号库 ↔ 服务器等页面切换时不再重挂侧栏 / 重复拉取 / 闪 Loading | `Dashboard`、`ModuleList`、`AccountVaultList`、`ServerListPage`、`AppSidebar` | 生产已实施 |
 
 ## 3. 条目说明
 
@@ -109,7 +109,7 @@ v0.1.2 上线后收集到一批体验问题：线上服务器分组行的悬浮�
 
 - 侧栏模块名：**记事**（同时覆盖待办与随手记，避免只叫「待办」名不副实）。
 - 内容**直接明文展示**，不做打码；复制按钮常驻在卡片操作区。
-- 数据**存服务端明文**（与待办同一套认证 + CSRF + SQLite，随备份走），不引入账号库加密与解锁流程；界面上提示「敏感信息请及时删除」。
+- 数据**存服务端明文**（与待办同一套认证 + CSRF + SQLite，**随数据库备份**，不纳入板块导出 / 恢复），不引入账号库加密与解锁流程；界面上提示「敏感信息请及时删除」。
 - 组织方式：**纯平铺**，按创建时间新→旧，标题 + 内容 + 搜索；初版不做分组 / 标签 / 置顶。
 - 随手记页签下**侧栏第二区不渲染**（去掉「概览 / 全部随手记」）。
 
@@ -384,7 +384,7 @@ v0.1.2 上线后收集到一批体验问题：线上服务器分组行的悬浮�
 
 1. 原型：本轮已完成 R2–R10、R12–R14、R16、R18、R19 的 HTML 原型调整（`mockups/`，不入库）；R11 属于加载时序、R15 为生产探测逻辑，原型只同步了文案。
 2. 文档：本轮所有改动集中记录在本文件，**不修改原 PRD**（`todo.md` 等保持原样）；本文件对 T8 / §5.3 的修订即本轮最终口径。
-3. 生产（待用户确认后实施）：R1、R17 已改；R2–R7、R9–R16、R18–R19 按本文件实施，R8 待交互确认后单独排期；R11 + R20 一起做（路由结构改动，独立提交）。
+3. 生产（已实施）：R1、R17 已改；R2–R7、R9–R16、R18–R20 已按本文件实施（R8 与 R11 + R20 分别独立提交，R11 + R20 为路由结构改动）。
 
 ## 5. 候选与待确认（未排期）
 
@@ -429,3 +429,4 @@ v0.1.2 上线后收集到一批体验问题：线上服务器分组行的悬浮�
 - 2026-11-30：SkillHub 调研完成，确认本轮不接入（保持 GitHub 安装 + 本地上传），调研结论留档。
 - 2026-11-30：新增 R17（设置页顺序对齐，已改生产）、R18（常用加速前缀预设）、R19（HTTP / SOCKS5 出站代理与作用范围）。
 - 2026-11-30：新增 R20（跨路由切换整页闪烁的统一诊断与方案：Dashboard 路由化、缓存感知加载、ensure* 收敛、空态门控），与 R11 一起排期。
+- 2026-11-30：R2–R20 全部实施完毕（R1 / R17 维持「生产已修」），状态列统一更新为「生产已实施」；R8 的「随备份走」明确为「随数据库备份，不纳入板块导出 / 恢复」。

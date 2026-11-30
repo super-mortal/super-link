@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { observer } from 'mobx-react-lite';
 import { useNavigate } from 'react-router-dom';
-import { Dashboard } from '@/layouts/Dashboard.tsx';
 import { ServerCard } from '@/components/Server/ServerCard.tsx';
 import { ServerEmptyState } from '@/components/Server/ServerEmptyState.tsx';
 import { ServerFormDialog } from '@/components/Server/ServerFormDialog.tsx';
@@ -46,14 +45,21 @@ export const ServerListPage = observer(() => {
    */
   const [addDialogOpen, setAddDialogOpen] = React.useState(false);
 
-  // 首屏加载态：等 AppSidebar 本轮拉取落地（serversLoading 由 true 转 false）；
-  // 再次进入路由时 store 里已有数据，首帧即可直接展示
-  const [initialLoaded, setInitialLoaded] = React.useState(store.servers.length > 0);
+  // 首屏加载态（R20 缓存感知）：store 里已有列表与分组字典就直接渲染，只有真正无缓存才显示骨架。
+  // 同时本页自己调 ensureServersLoaded：与 AppSidebar 同帧请求会复用同一个在途 Promise
+  const [initialLoaded, setInitialLoaded] = React.useState(() => store.serversLoaded && store.serverGroupsLoaded);
   React.useEffect(() => {
-    if (!initialLoaded && !store.serversLoading) {
-      setInitialLoaded(true);
-    }
-  }, [initialLoaded, store.serversLoading]);
+    let active = true;
+    void store.ensureServersLoaded().finally(() => {
+      if (active) {
+        setInitialLoaded(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [store]);
+  const ready = initialLoaded || (store.serversLoaded && store.serverGroupsLoaded);
 
   const { sort, order } = parseServerSort(sortKey);
   // store.servers / store.serverListParams 均为 observable，observer 渲染时自动追踪：
@@ -94,61 +100,59 @@ export const ServerListPage = observer(() => {
     />
   );
 
-  if (!initialLoaded) {
+  if (!ready) {
     return (
-      <Dashboard>
-        <div className="flex h-full flex-col">
-          {toolbar}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-4 p-4">
-            {Array.from({ length: 6 }).map((_, index) => (
-              <Skeleton key={index} className="min-h-[18.5rem] rounded-lg" />
-            ))}
-          </div>
+      <div className="flex h-full flex-col">
+        {toolbar}
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-4 p-4">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <Skeleton key={index} className="min-h-[18.5rem] rounded-lg" />
+          ))}
         </div>
-      </Dashboard>
+      </div>
     );
   }
 
   return (
-    <Dashboard>
-      <div className="flex h-full flex-col">
-        {toolbar}
-        <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
-          {servers.length > 0 ? (
-            view === 'cards' ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-4 p-4">
+    <div className="flex h-full flex-col">
+      {toolbar}
+      <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto">
+        {servers.length > 0 ? (
+          view === 'cards' ? (
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(19rem,1fr))] gap-4 p-4">
+              {servers.map((server) => (
+                <ServerCard
+                  key={server.id}
+                  server={server}
+                  onOpen={openServerDetail}
+                  onOpenInstall={openServerInstallGuide}
+                />
+              ))}
+            </div>
+          ) : (
+            // 列表视图（决策 D13）：单容器内逐行，行之间由 ServerListRow 的 border-b 分隔；
+            // 空态与卡片视图共用（搜索 / 分组筛选无结果时仍走 ServerEmptyState）
+            <div className="p-4">
+              <div className="bg-card overflow-hidden rounded-lg border">
                 {servers.map((server) => (
-                  <ServerCard
-                    key={server.id}
-                    server={server}
-                    onOpen={openServerDetail}
-                    onOpenInstall={openServerInstallGuide}
-                  />
+                  <ServerListRow key={server.id} server={server} onOpen={openServerDetail} />
                 ))}
               </div>
-            ) : (
-              // 列表视图（决策 D13）：单容器内逐行，行之间由 ServerListRow 的 border-b 分隔；
-              // 空态与卡片视图共用（搜索 / 分组筛选无结果时仍走 ServerEmptyState）
-              <div className="p-4">
-                <div className="bg-card overflow-hidden rounded-lg border">
-                  {servers.map((server) => (
-                    <ServerListRow key={server.id} server={server} onOpen={openServerDetail} />
-                  ))}
-                </div>
-              </div>
-            )
-          ) : (
-            <ServerEmptyState
-              variant={emptyVariant}
-              onAdd={() => setAddDialogOpen(true)}
-              onClearSearch={() => setSearch('')}
-              onClearGroup={() => void store.fetchServers({ ...store.serverListParams, group: null })}
-            />
-          )}
-        </div>
+            </div>
+          )
+        ) : store.serverGroupsLoaded && store.serversLoaded ? (
+          // 空态门控（R20）：列表与分组字典都已成功加载完成才渲染，避免空数组 `every` 先闪「没有服务器」；
+          // 加载失败时保持空白（失败提示已由统一请求层 toast），不误报「一台都没有」
+          <ServerEmptyState
+            variant={emptyVariant}
+            onAdd={() => setAddDialogOpen(true)}
+            onClearSearch={() => setSearch('')}
+            onClearGroup={() => void store.fetchServers({ ...store.serverListParams, group: null })}
+          />
+        ) : null}
       </div>
       {/* 添加弹窗常驻挂载：新建成功同窗展示 Token 与安装命令（仅此一次），关闭即清理内存态 */}
       <ServerFormDialog open={addDialogOpen} onOpenChange={setAddDialogOpen} />
-    </Dashboard>
+    </div>
   );
 });

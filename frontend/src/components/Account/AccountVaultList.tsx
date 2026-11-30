@@ -104,8 +104,8 @@ export const AccountVaultList = observer(() => {
   ]);
   const [rowSelection, setRowSelection] = React.useState({});
   const [columnOrder, setColumnOrder] = useState<string[]>(MODULE_COLUMN_ORDER.accounts);
-  /** 首次拉取完成前的加载态：与 ModuleList 一致，避免空列表闪烁 */
-  const [initialLoaded, setInitialLoaded] = useState(false);
+  /** 首次拉取完成前的加载态（R20 缓存感知）：已有缓存直接渲染，只有无数据才骨架 */
+  const [initialLoaded, setInitialLoaded] = useState(store.accountsLoaded);
   /** 内容区是内部滚动容器，翻页回顶必须作用在它身上（window 不滚动） */
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
   /**
@@ -230,19 +230,19 @@ export const AccountVaultList = observer(() => {
    * End of state and URL syncing
    */
 
-  // 服务端查询：筛选 / 排序 / 搜索变化即重新拉取（分页参数不传，后端全量返回）
+  // 服务端查询：筛选 / 排序 / 搜索变化即重新拉取（分页参数不传，后端全量返回）。
+  // 走 ensureAccountsLoaded：参数与上次成功结果一致时直接复用缓存不再请求，同一条件的并发只发一次。
+  // 解锁态下侧栏不再发无参全量请求（见 AppSidebar），因此进入账号库只产生一份请求，
+  // 且带筛选的结果不会被全量响应覆盖（R20）
   useEffect(() => {
-    const load = async () => {
-      await store.fetchAccounts({
+    void store
+      .ensureAccountsLoaded({
         search: searchKeywordParam,
         platform,
         sort: sortByParam,
         order: isSortOrderDescParam ? 'desc' : 'asc',
-      });
-      setInitialLoaded(true);
-    };
-
-    void load();
+      })
+      .finally(() => setInitialLoaded(true));
   }, [store, searchKeywordParam, platform, sortByParam, isSortOrderDescParam]);
 
   // 布局切换时按对应 key 读取字段可见性：column-visibility-accounts-<layout>

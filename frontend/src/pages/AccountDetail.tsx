@@ -4,7 +4,6 @@ import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Card, CardContent } from '@/components/ui/card.tsx';
-import { Dashboard } from '@/layouts/Dashboard.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
 import { AccountDetailHeader } from '@/components/Account/AccountDetailHeader.tsx';
 import { AccountCredentials } from '@/components/Account/AccountCredentials.tsx';
@@ -89,74 +88,68 @@ export const AccountDetail = observer(() => {
   }
 
   return (
-    <Dashboard>
-      <div className="no-scrollbar h-full overflow-y-auto p-5">
-        <div className="mb-4 flex items-center gap-2">
-          <SidebarToggler />
-          <button
-            type="button"
-            onClick={goBack}
-            className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-[13px] transition-colors"
-          >
-            <ArrowLeft className="size-3.5" />
-            返回账号库
-          </button>
-        </div>
-
-        {!validID || (loadFailed && !detail) ? (
-          <Card className="max-w-md">
-            <CardContent className="flex flex-col items-center gap-4 py-10">
-              <p className="text-muted-foreground text-sm">{validID ? '账号不存在或加载失败' : '账号 ID 无效'}</p>
-              <Button variant="outline" onClick={goBack}>
-                <ArrowLeft />
-                返回账号库
-              </Button>
-            </CardContent>
-          </Card>
-        ) : !detail ? (
-          <Loading />
-        ) : (
-          <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-            <AccountDetailHeader
-              account={detail}
-              onCopyPassword={secretActions.copyPassword}
-              onEdit={() => setEditOpen(true)}
-              onLock={() => vault.lock()}
-              onDelete={handleDelete}
-            />
-
-            {/* 复制密码二次确认弹窗（PRD §7.3）：详情页内多个复制入口共用这一个实例 */}
-            {secretActions.copyPasswordConfirmDialog}
-
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              <div className="flex flex-col gap-4 lg:col-span-2">
-                <AccountCredentials account={detail} secretActions={secretActions} />
-                <AuthorizationList
-                  authorizations={detail.authorizations}
-                  accountId={detail.id}
-                  onRefresh={loadDetail}
-                />
-                <AccountNotesCard
-                  notes={secretActions.notes}
-                  pending={secretActions.notesPending}
-                  error={secretActions.notesError}
-                  loadNotes={secretActions.loadNotes}
-                />
-              </div>
-              <AccountInfoPanel account={detail} />
-            </div>
-
-            {/* 编辑弹窗：复用已加载的详情（不重复请求），保存成功后重拉详情刷新头部与各区 */}
-            <AccountDialog
-              open={editOpen}
-              onOpenChange={setEditOpen}
-              accountId={detail.id}
-              initialDetail={detail}
-              onSaved={loadDetail}
-            />
-          </div>
-        )}
+    <div className="no-scrollbar h-full overflow-y-auto p-5">
+      <div className="mb-4 flex items-center gap-2">
+        <SidebarToggler />
+        <button
+          type="button"
+          onClick={goBack}
+          className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-[13px] transition-colors"
+        >
+          <ArrowLeft className="size-3.5" />
+          返回账号库
+        </button>
       </div>
-    </Dashboard>
+
+      {!validID || (loadFailed && !detail) ? (
+        <Card className="max-w-md">
+          <CardContent className="flex flex-col items-center gap-4 py-10">
+            <p className="text-muted-foreground text-sm">{validID ? '账号不存在或加载失败' : '账号 ID 无效'}</p>
+            <Button variant="outline" onClick={goBack}>
+              <ArrowLeft />
+              返回账号库
+            </Button>
+          </CardContent>
+        </Card>
+      ) : !detail ? (
+        <Loading />
+      ) : (
+        <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
+          <AccountDetailHeader
+            account={detail}
+            onCopyPassword={secretActions.copyPassword}
+            onEdit={() => setEditOpen(true)}
+            onLock={() => vault.lock()}
+            onDelete={handleDelete}
+          />
+
+          {/* 复制密码二次确认弹窗（PRD §7.3）：详情页内多个复制入口共用这一个实例 */}
+          {secretActions.copyPasswordConfirmDialog}
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div className="flex flex-col gap-4 lg:col-span-2">
+              <AccountCredentials account={detail} secretActions={secretActions} />
+              <AuthorizationList authorizations={detail.authorizations} accountId={detail.id} onRefresh={loadDetail} />
+              <AccountNotesCard
+                notes={secretActions.notes}
+                pending={secretActions.notesPending}
+                error={secretActions.notesError}
+                loadNotes={secretActions.loadNotes}
+              />
+            </div>
+            <AccountInfoPanel account={detail} />
+          </div>
+
+          {/* 编辑弹窗：复用已加载的详情（不重复请求），保存成功后重拉详情刷新头部与各区 */}
+          <AccountDialog
+            open={editOpen}
+            onOpenChange={setEditOpen}
+            accountId={detail.id}
+            initialDetail={detail}
+            onSaved={loadDetail}
+          />
+        </div>
+      )}
+    </div>
   );
 });

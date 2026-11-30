@@ -59,14 +59,12 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
     // 切模块 / 卸载后不再 setState
     let active = true;
 
-    const load = async () => {
-      await store.fetchNotes();
+    // 已加载过（store.notesLoaded）时直接渲染缓存，ensure 内部不再重复请求（R20）
+    void store.ensureNotesLoaded().finally(() => {
       if (active) {
         setInitialLoaded(true);
       }
-    };
-
-    void load();
+    });
 
     return () => {
       active = false;

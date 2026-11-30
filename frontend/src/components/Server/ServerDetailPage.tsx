@@ -4,7 +4,6 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Server } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Card, CardContent } from '@/components/ui/card.tsx';
-import { Dashboard } from '@/layouts/Dashboard.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { ServerBasicInfoCard } from '@/components/Server/ServerBasicInfoCard.tsx';
@@ -289,7 +288,7 @@ export const ServerDetailPage = observer(() => {
   );
 
   return (
-    <Dashboard>
+    <>
       <div className="no-scrollbar h-full overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 p-5">
           {backButton}
@@ -374,6 +373,6 @@ export const ServerDetailPage = observer(() => {
         server={detail?.server ?? null}
         onDeleted={() => navigate('/servers')}
       />
-    </Dashboard>
+    </>
   );
 });

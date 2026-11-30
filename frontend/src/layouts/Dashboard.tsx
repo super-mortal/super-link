@@ -9,18 +9,24 @@ import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useDefaultLayout, usePanelCallbackRef, type Layout } from 'react-resizable-panels';
 import { useIsMobile } from '@/hooks/use-mobile.ts';
 import { SidebarPanelContext } from '@/contexts/SidebarPanelContext.ts';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { readActiveModule } from '@/lib/utils.ts';
 import { LIST_URL_PARAMS_RESET, useUrlState } from '@/hooks/useUrlState.ts';
 
 /**
  * 首帧恢复上次停留的板块（refinements-v0.1.3 R16）。
- * 用模块级标记而不是 useRef：Dashboard 目前仍由各页面自行包裹，跨路由会重新挂载，
- * useRef 会随之重置；模块级标记才能保证「每次页面加载只恢复一次」。
+ * Dashboard 已提升为路由 layout（R20）：带侧栏的页面共用同一个 Dashboard 实例，
+ * 跨路由不再重挂载；模块级标记 `restoredOnce` 保证「每次页面加载只恢复一次」，
+ * 也顺带抵挡 StrictMode 的 effect 双执行。
  */
 let restoredOnce = false;
 
-export const Dashboard = observer(({ children }: { children: React.ReactNode }) => {
+/**
+ * 带侧栏页面的统一布局（侧边栏 + 可拖拽主内容区）。
+ * 作为路由 layout 使用时由 `<Outlet />` 承载子路由；也支持显式传入 `children`
+ * （便于局部复用），两者缺一不可时优先 children。
+ */
+export const Dashboard = observer(({ children }: { children?: React.ReactNode }) => {
   const store = useContext(StoreContext);
   const navigate = useNavigate();
   const location = useLocation();
@@ -123,7 +129,7 @@ export const Dashboard = observer(({ children }: { children: React.ReactNode }) 
               </ResizablePanel>
             )}
             <ResizablePanel>
-              <main className="no-scrollbar @container/main h-full">{children}</main>
+              <main className="no-scrollbar @container/main h-full">{children ?? <Outlet />}</main>
             </ResizablePanel>
           </ResizablePanelGroup>
         </SidebarProvider>

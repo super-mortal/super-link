@@ -62,6 +62,40 @@ import { preferencesStore } from './preferencesStore.ts';
 const tagModuleOf = (module: ModuleKey): 'bookmarks' | 'skills' => (module === 'skills' ? 'skills' : 'bookmarks');
 
 /**
+ * ensure* 的在途请求表（refinements-v0.1.3 R20）：侧栏与页面常在同一帧请求同一份数据，
+ * 按资源 key 复用同一个 Promise，避免重复请求与 loading 抖动；请求结束即移除，
+ * 失败不缓存，下次进入会重新尝试。
+ */
+const inflightRequests = new Map<string, Promise<unknown>>();
+
+const dedupeRequest = <T>(key: string, run: () => Promise<T>): Promise<T> => {
+  const running = inflightRequests.get(key);
+  if (running !== undefined) {
+    return running as Promise<T>;
+  }
+
+  const request = run().finally(() => inflightRequests.delete(key));
+  inflightRequests.set(key, request);
+  return request;
+};
+
+/**
+ * 账号列表查询签名（refinements-v0.1.3 R20）：`ensureAccountsLoaded` 用它判断
+ * 「缓存是否就是当前筛选条件的结果」。只有参数完全一致且已加载过才复用缓存，
+ * 否则按签名各自去重请求，避免筛选条件下误用旧缓存、或被另一组参数的结果覆盖。
+ */
+const buildAccountQuerySignature = (params: AccountListParamsType): string =>
+  [
+    params.search ?? '',
+    params.platform ?? '',
+    params.group ?? '',
+    params.sort ?? '',
+    params.order ?? '',
+    params.page ?? '',
+    params.perPage ?? '',
+  ].join('|');
+
+/**
  * 把账号库初始化的请求失败归为「网络」或「服务端」（refinements-v0.1.2 §4.3）。
  * fetch 本身失败会抛 TypeError（Failed to fetch / NetworkError），此时没有后端 message；
  * 其余失败由 runRequest 抛出后端 message，原样透传给表单展示，便于用户定位并重试。
@@ -114,6 +148,9 @@ class MainStore {
   prefStore: typeof preferencesStore;
   items: ItemType[] = [];
   skills: SkillType[] = [];
+  /* 缓存感知加载态（refinements-v0.1.3 R20）：完成过一次成功拉取后，页面直接渲染缓存、不闪骨架 */
+  itemsLoaded = false;
+  skillsLoaded = false;
   /** 当前模块：书签 / Skill。标签筛选随模块切换重置 */
   module: ModuleKey = DEFAULT_MODULE;
   /** 当前模块的标签字典（PRD O-9 起按模块隔离，不再全局一份） */
@@ -155,6 +192,8 @@ class MainStore {
    */
   todos: TodoType[] = [];
   todosLoading = false;
+  /** 是否已完成一次成功拉取：task16 缓存加载态使用，避免切模块重复闪骨架 */
+  todosLoaded = false;
   /** 侧栏第二区筛选：null 默认（未完成 + 已完成），open / done 只可看单一集合 */
   todoFilter: 'open' | 'done' | null = null;
   /**
@@ -181,6 +220,10 @@ class MainStore {
    * 密文只在详情接口按需拉取，解密结果进 vaultSession 内存缓存，不进本 store。
    */
   accounts: AccountType[] = [];
+  /** 是否已完成一次成功拉取（R20 缓存加载态）：有缓存时账号库直接渲染，不闪骨架 */
+  accountsLoaded = false;
+  /** 最近一次成功拉取对应的查询签名（R20，见 buildAccountQuerySignature） */
+  accountQuerySignature = '';
   /** 账号分组字典：来自服务端 GET /api/account-groups（含每组账号数），不再从账号列表派生 */
   accountGroups: GroupDictItemType[] = [];
   /** 列表查询总数（后端返回的 total），随 fetchAccounts 更新 */
@@ -196,6 +239,9 @@ class MainStore {
    * 后端返回搜索 / 分组 / 排序条件下的全量结果，分页由前端做（与账号库一致）。
    */
   servers: ServerItemType[] = [];
+  /** 列表 / 分组字典各自是否完成过一次成功拉取（R20）：两者都就绪才算「可渲染」 */
+  serversLoaded = false;
+  serverGroupsLoaded = false;
   /** 列表查询总数（后端返回的 total），随 fetchServers 更新 */
   serverTotal = 0;
   /** 侧栏分组计数：键为字典里的全部分组名称（为 0 也返回），按搜索命中全集统计，不受分组筛选影响 */
@@ -491,7 +537,15 @@ class MainStore {
         return;
       }
       this.setItems(data);
+      this.itemsLoaded = true;
     });
+  };
+  /** 书签列表的 ensure 入口（R20）：已加载 / 正在加载时不再重复请求 */
+  ensureBookmarksLoaded = (): Promise<unknown> => {
+    if (this.itemsLoaded) {
+      return Promise.resolve();
+    }
+    return dedupeRequest('bookmarks', () => this.fetchItems());
   };
   deleteItems = async (itemIds: number[]) => {
     return await this.runRequest(
@@ -574,7 +628,15 @@ class MainStore {
         return;
       }
       this.setSkills((response?.data?.skills ?? []) as SkillType[]);
+      this.skillsLoaded = true;
     });
+  };
+  /** Skill 列表的 ensure 入口（R20）：侧栏徽章与列表页共用，避免同帧重复请求 */
+  ensureSkillsLoaded = (): Promise<unknown> => {
+    if (this.skillsLoaded) {
+      return Promise.resolve();
+    }
+    return dedupeRequest('skills', () => this.fetchSkills());
   };
   /** 新装 Skill 卡片高亮：标记 justInstalled，2s 后自动清除（纯前端态） */
   markSkillJustInstalled = (id: number) => {
@@ -810,11 +872,20 @@ class MainStore {
 
       const todos = (Array.isArray(data) ? data : []) as TodoType[];
       this.todos = todos;
+      this.todosLoaded = true;
 
       return todos;
     } finally {
       this.todosLoading = false;
     }
+  };
+
+  /** 待办列表的 ensure 入口（R20）：侧栏徽章与待办外壳共用，避免重复请求 */
+  ensureTodosLoaded = (): Promise<unknown> => {
+    if (this.todosLoaded) {
+      return Promise.resolve();
+    }
+    return dedupeRequest('todos', () => this.fetchTodos());
   };
 
   /**
@@ -918,6 +989,14 @@ class MainStore {
     } finally {
       this.notesLoading = false;
     }
+  };
+
+  /** 记事列表的 ensure 入口（R20）：页签内进入时复用缓存与在途请求 */
+  ensureNotesLoaded = (): Promise<unknown> => {
+    if (this.notesLoaded) {
+      return Promise.resolve();
+    }
+    return dedupeRequest('notes', () => this.fetchNotes());
   };
 
   /**
@@ -1042,11 +1121,34 @@ class MainStore {
     const accounts = (response?.data?.accounts ?? []) as AccountType[];
     this.setAccounts(accounts);
     this.accountTotal = Number(response?.data?.total ?? accounts.length);
+    this.accountsLoaded = true;
+    // 记录本次成功结果的查询签名：ensureAccountsLoaded 据此判断缓存能否复用
+    this.accountQuerySignature = buildAccountQuerySignature(params);
     // 分组字典改由服务端字典接口提供（refinements-v0.1.2 §3.2）：随列表静默刷新一次，
     // 账号库未初始化时后端 409 不弹错误 toast，失败时保留上一次的字典
     void this.fetchAccountGroups();
 
     return accounts;
+  };
+
+  /**
+   * 账号列表的 ensure 入口（R20）。
+   *
+   * 调用分工（避免页面与侧栏互相覆盖）：
+   * - 已解锁时由 `AccountVaultList` 按 URL 筛选条件（search / platform / sort / order）调用；
+   * - 锁定态页面不挂列表，由 `AppSidebar` 调用无参版本，保证侧栏平台计数仍可见（PRD §10.1）。
+   *
+   * 缓存复用：已加载且查询签名与参数完全一致时直接返回，不再发请求；
+   * 不同签名按 `accounts:<签名>` 各自去重，同一条件的并发调用只发一次。
+   * 调用方必须先确认账号库已初始化（`vault.initialized === true`），未初始化时后端 409。
+   */
+  ensureAccountsLoaded = (params: AccountListParamsType = {}): Promise<unknown> => {
+    const signature = buildAccountQuerySignature(params);
+    if (this.accountsLoaded && this.accountQuerySignature === signature) {
+      return Promise.resolve();
+    }
+
+    return dedupeRequest(`accounts:${signature}`, () => this.fetchAccounts(params));
   };
 
   /**
@@ -1267,11 +1369,24 @@ class MainStore {
       this.setServers(servers);
       this.serverTotal = Number(response?.data?.total ?? servers.length);
       this.serverGroups = (response?.data?.groups ?? {}) as ServerGroupCountsType;
+      this.serversLoaded = true;
 
       return servers;
     } finally {
       this.serversLoading = false;
     }
+  };
+
+  /**
+   * 服务器列表 + 分组字典的 ensure 入口（R20）：侧栏计数与列表页共用同一次在途请求。
+   * 服务器状态由 agent 实时上报，这里**不做已加载短路**——每次进入路由都刷新一次，
+   * 但同一帧内的并发调用仍只发一次请求。
+   */
+  ensureServersLoaded = (): Promise<unknown> => {
+    return Promise.all([
+      dedupeRequest('servers', () => this.fetchServers(this.serverListParams)),
+      dedupeRequest('serverGroups', () => this.fetchServerGroups()),
+    ]);
   };
 
   /**
@@ -1487,6 +1602,7 @@ class MainStore {
 
     const groups = (response?.data?.groups ?? []) as GroupDictItemType[];
     this.serverGroupDict = groups;
+    this.serverGroupsLoaded = true;
 
     return groups;
   };

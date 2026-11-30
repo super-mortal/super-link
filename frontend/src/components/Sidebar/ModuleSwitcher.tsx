@@ -13,6 +13,7 @@ import { Bookmark, KeyRound, ListTodo, Lock, Server, Sparkles } from 'lucide-rea
 import { useLocation, useNavigate } from 'react-router-dom';
 import { StoreContext, VaultStoreContext } from '@/store/storeContext.ts';
 import { useItemListState } from '@/hooks/useItemListState.ts';
+import { LIST_URL_PARAMS_RESET, useUrlState } from '@/hooks/useUrlState.ts';
 import { MODULES, MODULE_KEYS } from '@/lib/modules.ts';
 import { ModuleKey } from '@/lib/types.ts';
 import { writeActiveModule } from '@/lib/utils.ts';
@@ -33,6 +34,7 @@ export const ModuleSwitcher = observer(() => {
   const location = useLocation();
   const { isMobile, toggleSidebar } = useSidebar();
   const { setTagFilter } = useItemListState();
+  const { setUrlState } = useUrlState();
 
   // 账号库是独立路由：/accounts 列表页与 /accounts/:id 详情页都算账号库路由
   const isAccountsRoute = location.pathname.startsWith('/accounts');
@@ -58,6 +60,15 @@ export const ModuleSwitcher = observer(() => {
       return;
     }
 
+    const sameModule = key === store.module;
+
+    // R11：切换模块前先清空旧模块的列表参数（page / search / sort / order / tag），
+    // 且只产生一次 replace 历史记录；`<Table key={module}>` 重挂载首帧因此读不到旧模块状态。
+    // 从账号库 / 服务器返回**同一个**原模块时不清 URL，保留原 tag 原样恢复。
+    if (!sameModule) {
+      setUrlState(LIST_URL_PARAMS_RESET, { replace: true });
+    }
+
     store.setModule(key);
 
     if (isAccountsRoute || isServersRoute) {
@@ -65,7 +76,8 @@ export const ModuleSwitcher = observer(() => {
       // 必须显式 navigate('/')：只 setModule 的话 URL 仍停在独立路由上，页面不会切换
       // （「从独立路由点侧栏模块无反应」正是漏了这一步）
       navigate('/');
-    } else {
+    } else if (sameModule) {
+      // 点当前模块：等同于清除标签筛选（切换模块时 tag 已随上面的清理一并清掉）
       setTagFilter(null);
     }
 

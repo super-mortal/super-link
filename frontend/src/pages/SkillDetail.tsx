@@ -20,7 +20,6 @@ import {
   X,
 } from 'lucide-react';
 import { StoreContext } from '@/store/storeContext.ts';
-import { Dashboard } from '@/layouts/Dashboard.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Badge } from '@/components/ui/badge.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
@@ -246,23 +245,21 @@ const AddTagPopover = observer(
 );
 
 const DetailSkeleton = () => (
-  <Dashboard>
-    <div className="no-scrollbar h-full overflow-y-auto p-5">
-      <Skeleton className="mb-4 h-4 w-32" />
-      <div className="rounded-lg border p-5">
-        <Skeleton className="h-5 w-52" />
-        <Skeleton className="mt-3 h-3.5 w-full max-w-xl" />
-      </div>
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <Skeleton className="h-[520px] lg:col-span-2" />
-        <div className="flex flex-col gap-4">
-          <Skeleton className="h-40" />
-          <Skeleton className="h-32" />
-          <Skeleton className="h-48" />
-        </div>
+  <div className="no-scrollbar h-full overflow-y-auto p-5">
+    <Skeleton className="mb-4 h-4 w-32" />
+    <div className="rounded-lg border p-5">
+      <Skeleton className="h-5 w-52" />
+      <Skeleton className="mt-3 h-3.5 w-full max-w-xl" />
+    </div>
+    <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <Skeleton className="h-[520px] lg:col-span-2" />
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-40" />
+        <Skeleton className="h-32" />
+        <Skeleton className="h-48" />
       </div>
     </div>
-  </Dashboard>
+  </div>
 );
 
 export const SkillDetail = observer(() => {
@@ -533,17 +530,15 @@ export const SkillDetail = observer(() => {
 
   if (!detail) {
     return (
-      <Dashboard>
-        <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-          <FileQuestion className="text-muted-foreground size-10" />
-          <h1 className="text-lg font-semibold">Skill 不存在</h1>
-          <p className="text-muted-foreground text-sm">该 Skill 可能已被删除，或链接有误。</p>
-          <Button variant="outline" onClick={goToList} className="mt-2">
-            <ArrowLeft />
-            返回 Skill 列表
-          </Button>
-        </div>
-      </Dashboard>
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+        <FileQuestion className="text-muted-foreground size-10" />
+        <h1 className="text-lg font-semibold">Skill 不存在</h1>
+        <p className="text-muted-foreground text-sm">该 Skill 可能已被删除，或链接有误。</p>
+        <Button variant="outline" onClick={goToList} className="mt-2">
+          <ArrowLeft />
+          返回 Skill 列表
+        </Button>
+      </div>
     );
   }
 
@@ -576,273 +571,271 @@ export const SkillDetail = observer(() => {
   };
 
   return (
-    <Dashboard>
-      <div ref={scrollContainerRef} className="no-scrollbar h-full overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1600px] p-5">
-          <div className="mb-4 flex items-center gap-2">
-            <SidebarToggler />
-            <button
-              type="button"
-              onClick={goBack}
-              className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-[13px] transition-colors"
-            >
-              <ArrowLeft className="size-3.5" />
-              返回 Skill 列表
-            </button>
-          </div>
+    <div ref={scrollContainerRef} className="no-scrollbar h-full overflow-y-auto">
+      <div className="mx-auto w-full max-w-[1600px] p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <SidebarToggler />
+          <button
+            type="button"
+            onClick={goBack}
+            className="text-muted-foreground hover:text-foreground flex items-center gap-1.5 text-[13px] transition-colors"
+          >
+            <ArrowLeft className="size-3.5" />
+            返回 Skill 列表
+          </button>
+        </div>
 
-          <div className="bg-card rounded-lg border p-5">
-            {/* 左侧弹性、右侧固定：长描述只在左列内部截断，不再把操作区顶到下一行；<900px 才整体换行（R13） */}
-            <div className="flex flex-col gap-4 min-[900px]:flex-row min-[900px]:items-start min-[900px]:justify-between">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-lg font-semibold break-all">{skill.name}</h1>
-                  <SourceBadge sourceType={skill.source_type} />
-                  {hasUpdate && <UpdateBadge />}
-                </div>
-                <p
-                  ref={descriptionRef}
-                  className={cn(
-                    'text-muted-foreground mt-2 max-w-2xl text-[13px] leading-relaxed break-words',
-                    !isDescriptionExpanded && 'line-clamp-2'
-                  )}
+        <div className="bg-card rounded-lg border p-5">
+          {/* 左侧弹性、右侧固定：长描述只在左列内部截断，不再把操作区顶到下一行；<900px 才整体换行（R13） */}
+          <div className="flex flex-col gap-4 min-[900px]:flex-row min-[900px]:items-start min-[900px]:justify-between">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-lg font-semibold break-all">{skill.name}</h1>
+                <SourceBadge sourceType={skill.source_type} />
+                {hasUpdate && <UpdateBadge />}
+              </div>
+              <p
+                ref={descriptionRef}
+                className={cn(
+                  'text-muted-foreground mt-2 max-w-2xl text-[13px] leading-relaxed break-words',
+                  !isDescriptionExpanded && 'line-clamp-2'
+                )}
+              >
+                {skill.description || '暂无描述'}
+              </p>
+              {hasDescriptionOverflow && (
+                <button
+                  type="button"
+                  onClick={() => setIsDescriptionExpanded((previous) => !previous)}
+                  className="text-primary mt-1 text-[12px] hover:underline"
                 >
-                  {skill.description || '暂无描述'}
-                </p>
-                {hasDescriptionOverflow && (
-                  <button
-                    type="button"
-                    onClick={() => setIsDescriptionExpanded((previous) => !previous)}
-                    className="text-primary mt-1 text-[12px] hover:underline"
-                  >
-                    {isDescriptionExpanded ? '收起' : '展开'}
-                  </button>
-                )}
-              </div>
+                  {isDescriptionExpanded ? '收起' : '展开'}
+                </button>
+              )}
+            </div>
 
-              <div className="flex flex-none flex-wrap items-center gap-2">
-                <DisabledHint hint={checkHint}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={checkUpdates}
-                    disabled={isBusy || isUpload}
-                    title={isUpload ? NO_UPSTREAM_HINT : undefined}
-                  >
-                    {pendingAction === 'check' ? <Spinner /> : <RefreshCw />}
-                    检查更新
-                  </Button>
-                </DisabledHint>
-                <DisabledHint hint={updateHint}>
-                  <Button
-                    size="sm"
-                    onClick={updateToLatest}
-                    disabled={isBusy || isUpload || isLatest}
-                    title={updateHint ?? undefined}
-                  >
-                    {pendingAction === 'update' ? <Spinner /> : <RotateCw />}
-                    更新到最新
-                  </Button>
-                </DisabledHint>
-                <Button variant="outline" size="sm" onClick={exportSkill} disabled={isBusy}>
-                  {pendingAction === 'export' ? <Spinner /> : <Download />}
-                  导出
+            <div className="flex flex-none flex-wrap items-center gap-2">
+              <DisabledHint hint={checkHint}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={checkUpdates}
+                  disabled={isBusy || isUpload}
+                  title={isUpload ? NO_UPSTREAM_HINT : undefined}
+                >
+                  {pendingAction === 'check' ? <Spinner /> : <RefreshCw />}
+                  检查更新
                 </Button>
-                <DeleteDialog onConfirm={handleDelete} itemsCount={1} noun="Skill">
-                  <Button variant="destructive" size="sm" disabled={isBusy}>
-                    {pendingAction === 'delete' ? <Spinner /> : <Trash2 />}
-                    删除
-                  </Button>
-                </DeleteDialog>
-              </div>
+              </DisabledHint>
+              <DisabledHint hint={updateHint}>
+                <Button
+                  size="sm"
+                  onClick={updateToLatest}
+                  disabled={isBusy || isUpload || isLatest}
+                  title={updateHint ?? undefined}
+                >
+                  {pendingAction === 'update' ? <Spinner /> : <RotateCw />}
+                  更新到最新
+                </Button>
+              </DisabledHint>
+              <Button variant="outline" size="sm" onClick={exportSkill} disabled={isBusy}>
+                {pendingAction === 'export' ? <Spinner /> : <Download />}
+                导出
+              </Button>
+              <DeleteDialog onConfirm={handleDelete} itemsCount={1} noun="Skill">
+                <Button variant="destructive" size="sm" disabled={isBusy}>
+                  {pendingAction === 'delete' ? <Spinner /> : <Trash2 />}
+                  删除
+                </Button>
+              </DeleteDialog>
             </div>
-          </div>
-
-          <div className={cn('mt-4 grid grid-cols-1 gap-4', !isFocusMode && 'lg:grid-cols-3')}>
-            <div className={cn('bg-card rounded-lg border p-5', !isFocusMode && 'lg:col-span-2')}>
-              <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-3">
-                <FileText className="text-muted-foreground size-4" />
-                <span className="text-[13px] font-medium">SKILL.md</span>
-                <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11px]">只读预览</span>
-                <div className="ml-auto flex items-center gap-1.5">
-                  <ToggleGroup
-                    variant="outline"
-                    size="sm"
-                    type="single"
-                    value={markdownView}
-                    onValueChange={(value: MarkdownViewType) => {
-                      // Radix 单选组再次点击已选项会回调空串：展示模式没有「取消」语义，忽略
-                      if (value) {
-                        setMarkdownView(value);
-                      }
-                    }}
-                  >
-                    <ToggleGroupItem value="rendered" className="px-2 text-[12px]">
-                      渲染
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="raw" className="px-2 text-[12px]">
-                      原文
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setIsFocusMode((previous) => !previous)}
-                    className={cn(isFocusMode && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary')}
-                    title={isFocusMode ? '退出专注阅读' : '专注阅读（隐藏右侧信息栏）'}
-                    aria-label={isFocusMode ? '退出专注阅读' : '专注阅读'}
-                    aria-pressed={isFocusMode}
-                  >
-                    {isFocusMode ? <Minimize2 /> : <Maximize2 />}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={copyMarkdown}
-                    title="复制 SKILL.md"
-                    aria-label="复制 SKILL.md"
-                  >
-                    <Copy />
-                  </Button>
-                </div>
-              </div>
-              {isFocusMode && showToc && (
-                // 专注阅读隐藏了右侧信息栏，目录回到正文顶部，默认收起（R13）
-                <details className="bg-muted/30 mb-3 rounded-md border">
-                  <summary className="text-muted-foreground cursor-pointer px-3 py-2 text-[12px] select-none">
-                    目录
-                  </summary>
-                  <div className="border-t px-1 py-1">
-                    <SkillToc
-                      items={tocItems}
-                      activeId={activeHeadingId}
-                      onSelect={scrollToHeading}
-                      className="max-h-64"
-                    />
-                  </div>
-                </details>
-              )}
-              {content.trim() === '' ? (
-                <p className="text-muted-foreground text-[13px]">暂无 SKILL.md 内容</p>
-              ) : markdownView === 'raw' ? (
-                // 原文视图保留完整文件内容（含 frontmatter），等宽 + 内部滚动，不撑高页面
-                <pre className="no-scrollbar bg-muted/30 max-h-[60vh] overflow-auto rounded-md border p-3 font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap">
-                  {content}
-                </pre>
-              ) : (
-                <SkillMarkdown content={content} />
-              )}
-            </div>
-
-            {!isFocusMode && (
-              <div className="flex flex-col gap-4">
-                <div className="bg-card rounded-lg border p-4">
-                  <div className="mb-3 text-[13px] font-medium">基本信息</div>
-                  <div className="flex flex-col gap-2.5 text-[13px]">
-                    <InfoRow label="来源">
-                      {skill.source_type === 'github' && skill.source_url ? (
-                        <a
-                          href={normalizedSourceURL(skill.source_url)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="hover:text-foreground font-mono text-[12px] break-all underline underline-offset-2"
-                        >
-                          {skill.source_url}
-                        </a>
-                      ) : (
-                        <span className="text-[12px]">本地上传</span>
-                      )}
-                    </InfoRow>
-                    <InfoRow label="指纹">
-                      <span className="font-mono text-[12px] break-all">{skill.fingerprint || '—'}</span>
-                    </InfoRow>
-                    <InfoRow label="安装时间">
-                      <span className="text-[12px]">{skill.installed_at || '—'}</span>
-                    </InfoRow>
-                    <InfoRow label="最近检查">
-                      <span className="text-[12px]">{lastCheckAt ?? '未检查'}</span>
-                    </InfoRow>
-                  </div>
-                </div>
-
-                <div className="bg-card rounded-lg border p-4">
-                  <div className="mb-3 text-[13px] font-medium">标签</div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {tagIDs.map((tagID) => {
-                      const tag = store.tags[tagID];
-                      if (!tag) {
-                        return null;
-                      }
-
-                      return (
-                        <Badge
-                          key={tagID}
-                          variant="outline"
-                          className="gap-1.5 py-0.5 pr-1 pl-2 text-[11.5px] font-medium"
-                        >
-                          <span className={cn('size-2 shrink-0 rounded-full', getColorClass(tag.color))} />
-                          <span className="max-w-40 truncate" title={tag.fullPath.replaceAll('\\/', '/')}>
-                            {tag.fullPath.replaceAll('\\/', '/')}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`移除标签 ${tag.title}`}
-                            onClick={() => void applyTags(tagIDs.filter((id) => id !== tagID))}
-                            className="hover:text-foreground opacity-60 transition-opacity hover:opacity-100"
-                          >
-                            <X className="size-3" />
-                          </button>
-                        </Badge>
-                      );
-                    })}
-                    <AddTagPopover selectedTagIDs={tagIDs} onChange={applyTags} disabled={isBusy} />
-                  </div>
-                </div>
-
-                <div className="bg-card rounded-lg border p-4">
-                  <div className="mb-3 text-[13px] font-medium">文件</div>
-                  <div className="flex flex-col gap-1 text-[13px]">
-                    {files.length === 0 ? (
-                      <p className="text-muted-foreground px-2 text-xs">暂无文件</p>
-                    ) : (
-                      files.map((file) => (
-                        <button
-                          key={file.name}
-                          type="button"
-                          onClick={() =>
-                            toast.info(`暂不支持在线预览 ${file.name.replace(/\/$/, '')}`, { position: 'top-center' })
-                          }
-                          className="hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
-                        >
-                          {file.type === 'dir' ? (
-                            <Folder className="text-muted-foreground size-3.5 shrink-0" />
-                          ) : (
-                            <FileIcon className="text-muted-foreground size-3.5 shrink-0" />
-                          )}
-                          <span className="min-w-0 truncate font-mono text-[12px]">{file.name}</span>
-                          {typeof file.count === 'number' && (
-                            <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
-                              {file.count} 个文件
-                            </span>
-                          )}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {showToc && (
-                  // 目录放在「文件」卡片下方；≥1024px 时 sticky 跟随滚动（R13）
-                  <div className="bg-card rounded-lg border p-4 lg:sticky lg:top-4">
-                    <div className="mb-3 text-[13px] font-medium">目录</div>
-                    <SkillToc items={tocItems} activeId={activeHeadingId} onSelect={scrollToHeading} />
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
+
+        <div className={cn('mt-4 grid grid-cols-1 gap-4', !isFocusMode && 'lg:grid-cols-3')}>
+          <div className={cn('bg-card rounded-lg border p-5', !isFocusMode && 'lg:col-span-2')}>
+            <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-3">
+              <FileText className="text-muted-foreground size-4" />
+              <span className="text-[13px] font-medium">SKILL.md</span>
+              <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11px]">只读预览</span>
+              <div className="ml-auto flex items-center gap-1.5">
+                <ToggleGroup
+                  variant="outline"
+                  size="sm"
+                  type="single"
+                  value={markdownView}
+                  onValueChange={(value: MarkdownViewType) => {
+                    // Radix 单选组再次点击已选项会回调空串：展示模式没有「取消」语义，忽略
+                    if (value) {
+                      setMarkdownView(value);
+                    }
+                  }}
+                >
+                  <ToggleGroupItem value="rendered" className="px-2 text-[12px]">
+                    渲染
+                  </ToggleGroupItem>
+                  <ToggleGroupItem value="raw" className="px-2 text-[12px]">
+                    原文
+                  </ToggleGroupItem>
+                </ToggleGroup>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setIsFocusMode((previous) => !previous)}
+                  className={cn(isFocusMode && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary')}
+                  title={isFocusMode ? '退出专注阅读' : '专注阅读（隐藏右侧信息栏）'}
+                  aria-label={isFocusMode ? '退出专注阅读' : '专注阅读'}
+                  aria-pressed={isFocusMode}
+                >
+                  {isFocusMode ? <Minimize2 /> : <Maximize2 />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={copyMarkdown}
+                  title="复制 SKILL.md"
+                  aria-label="复制 SKILL.md"
+                >
+                  <Copy />
+                </Button>
+              </div>
+            </div>
+            {isFocusMode && showToc && (
+              // 专注阅读隐藏了右侧信息栏，目录回到正文顶部，默认收起（R13）
+              <details className="bg-muted/30 mb-3 rounded-md border">
+                <summary className="text-muted-foreground cursor-pointer px-3 py-2 text-[12px] select-none">
+                  目录
+                </summary>
+                <div className="border-t px-1 py-1">
+                  <SkillToc
+                    items={tocItems}
+                    activeId={activeHeadingId}
+                    onSelect={scrollToHeading}
+                    className="max-h-64"
+                  />
+                </div>
+              </details>
+            )}
+            {content.trim() === '' ? (
+              <p className="text-muted-foreground text-[13px]">暂无 SKILL.md 内容</p>
+            ) : markdownView === 'raw' ? (
+              // 原文视图保留完整文件内容（含 frontmatter），等宽 + 内部滚动，不撑高页面
+              <pre className="no-scrollbar bg-muted/30 max-h-[60vh] overflow-auto rounded-md border p-3 font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap">
+                {content}
+              </pre>
+            ) : (
+              <SkillMarkdown content={content} />
+            )}
+          </div>
+
+          {!isFocusMode && (
+            <div className="flex flex-col gap-4">
+              <div className="bg-card rounded-lg border p-4">
+                <div className="mb-3 text-[13px] font-medium">基本信息</div>
+                <div className="flex flex-col gap-2.5 text-[13px]">
+                  <InfoRow label="来源">
+                    {skill.source_type === 'github' && skill.source_url ? (
+                      <a
+                        href={normalizedSourceURL(skill.source_url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="hover:text-foreground font-mono text-[12px] break-all underline underline-offset-2"
+                      >
+                        {skill.source_url}
+                      </a>
+                    ) : (
+                      <span className="text-[12px]">本地上传</span>
+                    )}
+                  </InfoRow>
+                  <InfoRow label="指纹">
+                    <span className="font-mono text-[12px] break-all">{skill.fingerprint || '—'}</span>
+                  </InfoRow>
+                  <InfoRow label="安装时间">
+                    <span className="text-[12px]">{skill.installed_at || '—'}</span>
+                  </InfoRow>
+                  <InfoRow label="最近检查">
+                    <span className="text-[12px]">{lastCheckAt ?? '未检查'}</span>
+                  </InfoRow>
+                </div>
+              </div>
+
+              <div className="bg-card rounded-lg border p-4">
+                <div className="mb-3 text-[13px] font-medium">标签</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {tagIDs.map((tagID) => {
+                    const tag = store.tags[tagID];
+                    if (!tag) {
+                      return null;
+                    }
+
+                    return (
+                      <Badge
+                        key={tagID}
+                        variant="outline"
+                        className="gap-1.5 py-0.5 pr-1 pl-2 text-[11.5px] font-medium"
+                      >
+                        <span className={cn('size-2 shrink-0 rounded-full', getColorClass(tag.color))} />
+                        <span className="max-w-40 truncate" title={tag.fullPath.replaceAll('\\/', '/')}>
+                          {tag.fullPath.replaceAll('\\/', '/')}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`移除标签 ${tag.title}`}
+                          onClick={() => void applyTags(tagIDs.filter((id) => id !== tagID))}
+                          className="hover:text-foreground opacity-60 transition-opacity hover:opacity-100"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </Badge>
+                    );
+                  })}
+                  <AddTagPopover selectedTagIDs={tagIDs} onChange={applyTags} disabled={isBusy} />
+                </div>
+              </div>
+
+              <div className="bg-card rounded-lg border p-4">
+                <div className="mb-3 text-[13px] font-medium">文件</div>
+                <div className="flex flex-col gap-1 text-[13px]">
+                  {files.length === 0 ? (
+                    <p className="text-muted-foreground px-2 text-xs">暂无文件</p>
+                  ) : (
+                    files.map((file) => (
+                      <button
+                        key={file.name}
+                        type="button"
+                        onClick={() =>
+                          toast.info(`暂不支持在线预览 ${file.name.replace(/\/$/, '')}`, { position: 'top-center' })
+                        }
+                        className="hover:bg-accent flex items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors"
+                      >
+                        {file.type === 'dir' ? (
+                          <Folder className="text-muted-foreground size-3.5 shrink-0" />
+                        ) : (
+                          <FileIcon className="text-muted-foreground size-3.5 shrink-0" />
+                        )}
+                        <span className="min-w-0 truncate font-mono text-[12px]">{file.name}</span>
+                        {typeof file.count === 'number' && (
+                          <span className="text-muted-foreground ml-auto shrink-0 text-[11px]">
+                            {file.count} 个文件
+                          </span>
+                        )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {showToc && (
+                // 目录放在「文件」卡片下方；≥1024px 时 sticky 跟随滚动（R13）
+                <div className="bg-card rounded-lg border p-4 lg:sticky lg:top-4">
+                  <div className="mb-3 text-[13px] font-medium">目录</div>
+                  <SkillToc items={tocItems} activeId={activeHeadingId} onSelect={scrollToHeading} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </Dashboard>
+    </div>
   );
 });

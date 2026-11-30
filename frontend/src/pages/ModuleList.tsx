@@ -44,7 +44,6 @@ import {
 import { Button } from '@/components/ui/button.tsx';
 import { PackagePlus, PlusIcon, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Dashboard } from '@/layouts/Dashboard.tsx';
 import { BulkActionControls } from '@/components/Table/Controls/BulkActionControls.tsx';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import { useItemListState } from '@/hooks/useItemListState.ts';
@@ -339,23 +338,6 @@ const Table = observer(() => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [table.getPageCount()]);
 
-  // 模块切换：分页回第 1 页、清空搜索与排序参数、重置列顺序（不写回 URL 的默认排序）
-  const previousModule = React.useRef(module);
-  useEffect(() => {
-    if (previousModule.current === module) {
-      return;
-    }
-    previousModule.current = module;
-
-    setColumnOrder(MODULE_COLUMN_ORDER[module]);
-    setGlobalFilter('');
-    setRowSelection({});
-    applySorting(defaultSortOption.sortBy, defaultSortOption.order === 'desc');
-    setPagination((oldValue) => ({ pageIndex: 0, pageSize: oldValue.pageSize }));
-    setUrlState({ page: null, search: null, sort: null, order: null, tag: null });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [module]);
-
   const updateSorting = (sortKey: string) => {
     const option = sortOptions.find((item) => item.key === sortKey) ?? defaultSortOption;
 
@@ -468,74 +450,63 @@ const Table = observer(() => {
 // 需要 observer：store.module 变化时要触发按模块懒加载
 export const ModuleList = observer(() => {
   const store = useContext(StoreContext);
-  const { setUrlState } = useUrlState();
-
-  const [isLoading, setIsLoading] = useState(true);
-  const loadedModules = React.useRef<Set<ModuleKey>>(new Set());
-
-  useEffect(() => {
-    // 待办走独立外壳（TodoList 自己按需拉取列表），这里不拉标签 / 列表，也不进通用表格分支
-    if (store.module === 'todos') {
-      setIsLoading(false);
-      return;
-    }
-
-    const loadData = async () => {
-      const requests: Promise<unknown>[] = [];
-
-      // 标签字典按模块隔离（PRD O-9）：每次进入 / 切换模块都拉当前模块的标签，
-      // 避免设置页导入书签后另一模块字典过期；列表数据仍按模块缓存复用
-      requests.push(store.fetchTags(store.module));
-      if (!loadedModules.current.has(store.module)) {
-        loadedModules.current.add(store.module);
-        requests.push(store.module === 'skills' ? store.fetchSkills() : store.fetchItems());
-      }
-
-      await Promise.all(requests);
-      setIsLoading(false);
-    };
-
-    loadData();
-  }, [store, store.module]);
 
   /**
-   * 模块切换时清理列表参数（PRD todo.md §5.1 / dev-spec §7）：
-   * 待办分支不挂载 `Table`，Table 里的模块切换清理 effect 不会执行，
-   * 而待办只使用 `search`（不写 tag / page / sort / order）。
-   * 只处理「进出待办」的切换，书签 ↔ Skill 的清理仍由 Table 负责，避免重复推历史记录。
+   * 已完成一轮「列表 + 标签」拉取的模块（R20）：请求失败也标记为 settled，
+   * 避免网络异常时骨架一直转圈；成功与否由 runRequest 自己 toast。
    */
-  const previousModule = React.useRef(store.module);
+  const [settledModule, setSettledModule] = useState<ModuleKey | null>(null);
+
   useEffect(() => {
-    const leaving = previousModule.current;
-    if (leaving === store.module) {
-      return;
-    }
-    previousModule.current = store.module;
+    // 切模块会重跑本 effect：用 active 标记避免旧请求落地后覆盖新模块的 settled 状态
+    let active = true;
+    const module = store.module;
 
-    if (store.module === 'todos' || leaving === 'todos') {
-      setUrlState({ page: null, search: null, sort: null, order: null, tag: null });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.module]);
+    const load = async () => {
+      if (module === 'todos') {
+        // 待办 / 记事走独立外壳（TodoList 自己按需拉取列表），这里不进通用表格分支
+        await store.ensureTodosLoaded();
+      } else {
+        // 标签字典按模块隔离（PRD O-9）：每次进入 / 切换模块都拉当前模块的标签，
+        // 避免设置页导入后另一模块字典过期；列表数据走 ensure* 复用缓存与在途请求
+        await Promise.all([
+          store.fetchTags(module),
+          module === 'skills' ? store.ensureSkillsLoaded() : store.ensureBookmarksLoaded(),
+        ]);
+      }
 
-  if (isLoading) {
+      if (active) {
+        setSettledModule(module);
+      }
+    };
+
+    void load();
+
+    return () => {
+      active = false;
+    };
+  }, [store, store.module]);
+
+  // 缓存感知加载态（R20）：已有缓存直接渲染（不闪骨架），只有真正无数据且本轮未结束才显示骨架
+  const cached =
+    store.module === 'todos' ? store.todosLoaded : store.module === 'skills' ? store.skillsLoaded : store.itemsLoaded;
+
+  if (!cached && settledModule !== store.module) {
     return <Loading />;
   }
 
-  // 待办是普通模块（路由仍为 `/`），但外壳独立：不走通用 Table 三布局（todo.md §5.1 / §6.3）。
-  // Dashboard 由本层统一包裹，TodoList 内部不再重复套壳。
+  // 记事是普通模块（路由仍为 `/`），但外壳独立：不走通用 Table 三布局（todo.md §5.1 / §6.3）。
+  // Dashboard 由路由 layout 统一提供（R20），页面内不再重复套壳。
   if (store.module === 'todos') {
-    return (
-      <Dashboard>
-        <TodoList />
-      </Dashboard>
-    );
+    return <TodoList />;
   }
 
+  // R11 方案 A：Table 按模块重挂载，列顺序 / 搜索 / 排序 / 分页 / 勾选状态随重挂载天然隔离；
+  // URL 列表参数已在 ModuleSwitcher 切换前清理，首帧直接读干净 URL
   return (
-    <Dashboard>
-      <Table />
+    <>
+      <Table key={store.module} />
       <InstallSkillDialog />
-    </Dashboard>
+    </>
   );
 });

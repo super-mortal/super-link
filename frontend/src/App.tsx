@@ -47,7 +47,7 @@ const InitMiddleware = observer(() => {
   return (
     <>
       <Outlet />
-      <Toaster />
+      <Toaster closeButton />
     </>
   );
 });

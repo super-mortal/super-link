@@ -227,7 +227,7 @@ export const BulkActionControls = observer((props: BulkActionControlsProps) => {
         transform: 'translateX(-50%)',
         visibility: isPositioned ? undefined : 'hidden',
       }}
-      className="bg-primary text-primary-foreground fixed bottom-[5dvh] z-50 flex items-center gap-0.5 rounded-lg p-1 shadow-lg"
+      className="bg-primary text-primary-foreground fixed bottom-[4.75rem] z-50 flex items-center gap-0.5 rounded-lg p-1 shadow-lg"
     >
       <Button
         variant="ghost"

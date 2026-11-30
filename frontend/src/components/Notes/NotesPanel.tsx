@@ -5,9 +5,10 @@ import { NotesQuickAdd } from '@/components/Notes/NotesQuickAdd.tsx';
 import { NotesCard } from '@/components/Notes/NotesCard.tsx';
 import { NotesRow } from '@/components/Notes/NotesRow.tsx';
 import { NotesEditDialog } from '@/components/Notes/NotesEditDialog.tsx';
+import { NotesViewDialog } from '@/components/Notes/NotesViewDialog.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
-import { copySecret } from '@/lib/copySecret.ts';
+import { copyText } from '@/lib/copyText.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import type { LayoutType, NoteType } from '@/lib/types.ts';
 
@@ -39,8 +40,20 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
 
   /** 首屏加载态：store.notesLoaded 已为 true 时直接渲染缓存，避免切页签重复闪骨架 */
   const [initialLoaded, setInitialLoaded] = useState(() => store.notesLoaded);
+  /** 正在查看的记事：非空即打开大号查看弹窗（key 保证换记录时内容重置） */
+  const [viewing, setViewing] = useState<NoteType | null>(null);
   /** 正在编辑的记事：非空即打开编辑弹窗（key 保证换记录时表单重置） */
   const [editing, setEditing] = useState<NoteType | null>(null);
+  /** 从查看层点编辑时的待开记录：先卸掉查看层，下一帧再开编辑层，避免两层弹窗叠加 */
+  const [pendingEdit, setPendingEdit] = useState<NoteType | null>(null);
+
+  useEffect(() => {
+    // 查看层已关闭且有待开记录时才打开编辑层（等价于「先关查看再开编辑」的一次渲染间隔）
+    if (viewing === null && pendingEdit !== null) {
+      setEditing(pendingEdit);
+      setPendingEdit(null);
+    }
+  }, [viewing, pendingEdit]);
 
   useEffect(() => {
     // 切模块 / 卸载后不再 setState
@@ -70,18 +83,32 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
 
   /** 复制内容：统一入口只提示「已复制」，不把内容写进 toast */
   const handleCopy = (note: NoteType) => {
-    void copySecret(note.content);
+    void copyText(note.content);
   };
 
-  /** 删除：二次确认在 NotesActions 的 DeleteDialog 内完成，这里只执行 */
-  const handleDelete = (note: NoteType) => {
-    void store.deleteNote(note.id);
+  /** 删除：二次确认在操作组 / 查看弹窗的 DeleteDialog 内完成，这里只执行 */
+  const handleDelete = async (note: NoteType): Promise<boolean> => store.deleteNote(note.id);
+
+  /**
+   * 从查看弹窗进入编辑：先关闭查看层，由上面的 effect 在下一帧打开编辑层。
+   * 保存成功后 NotesEditDialog 自行关闭，回到列表，不会残留旧的查看内容。
+   */
+  const handleEditFromView = (note: NoteType) => {
+    setViewing(null);
+    setPendingEdit(note);
   };
 
   const renderList = (items: NoteType[]) => (
     <div className="bg-card divide-y overflow-hidden rounded-lg border">
       {items.map((note) => (
-        <NotesRow key={note.id} note={note} onCopy={handleCopy} onEdit={setEditing} onDelete={handleDelete} />
+        <NotesRow
+          key={note.id}
+          note={note}
+          onOpen={setViewing}
+          onCopy={handleCopy}
+          onEdit={setEditing}
+          onDelete={handleDelete}
+        />
       ))}
     </div>
   );
@@ -89,7 +116,14 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
   const renderCards = (items: NoteType[]) => (
     <div className="grid grid-cols-1 gap-2 sm:gap-3 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3">
       {items.map((note) => (
-        <NotesCard key={note.id} note={note} onCopy={handleCopy} onEdit={setEditing} onDelete={handleDelete} />
+        <NotesCard
+          key={note.id}
+          note={note}
+          onOpen={setViewing}
+          onCopy={handleCopy}
+          onEdit={setEditing}
+          onDelete={handleDelete}
+        />
       ))}
     </div>
   );
@@ -129,6 +163,17 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
         {content}
       </div>
 
+      {/* 查看层与编辑层互斥：同一时刻最多一个弹窗，避免叠加 */}
+      {viewing ? (
+        <NotesViewDialog
+          key={viewing.id}
+          note={viewing}
+          onClose={() => setViewing(null)}
+          onCopy={handleCopy}
+          onEdit={handleEditFromView}
+          onDelete={handleDelete}
+        />
+      ) : null}
       {editing ? <NotesEditDialog key={editing.id} note={editing} onClose={() => setEditing(null)} /> : null}
     </div>
   );

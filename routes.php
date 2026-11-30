@@ -35,6 +35,10 @@ use Controllers\ItemsFetchMetadataController;
 use Controllers\ItemsGetController;
 use Controllers\ItemsTagsUpdateController;
 use Controllers\ItemsUpdateController;
+use Controllers\NotesDeleteController;
+use Controllers\NotesGetController;
+use Controllers\NotesPatchController;
+use Controllers\NotesPostController;
 use Controllers\ServerGroupsDeleteController;
 use Controllers\ServerGroupsGetController;
 use Controllers\ServerGroupsPatchController;
@@ -172,6 +176,20 @@ return [
 			],
 			'clear-done' => [
 				'POST' => TodosClearDoneController::class,
+			],
+		],
+		// 记事（refinements-v0.1.3 R8）：待办模块内第二个页签的数据层，属普通用户态
+		// 接口，沿用会话认证 + 写操作 CSRF 校验，不加入任何认证 / CSRF / migrate /
+		// session 跳过名单。列表 / 新增 / 更新挂在 /api/notes，删除占子路径
+		// （Router 无路径参数，id 一律走请求体）
+		'notes' => [
+			'/' => [
+				'GET' => NotesGetController::class,
+				'POST' => NotesPostController::class,
+				'PATCH' => NotesPatchController::class,
+			],
+			'delete' => [
+				'POST' => NotesDeleteController::class,
 			],
 		],
 		'settings' => [

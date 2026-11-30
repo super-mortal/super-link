@@ -2518,6 +2518,113 @@ class Repository
 	}
 
 	/**
+	 * 记事全量查询（refinements-v0.1.3 R8）
+	 *
+	 * 与待办同口径：不分页、全量返回交由前端搜索 / 视图切换。created_at 由服务端
+	 * 按秒写入，同一秒内的多条记录追加 id DESC 兜底，保证「最新在上」稳定可复现。
+	 */
+	public function getNotes(): array
+	{
+		$stmt = $this->pdo->prepare(
+			'SELECT id, title, content, created_at, updated_at
+			FROM notes
+			ORDER BY created_at DESC, id DESC'
+		);
+		$stmt->execute();
+		$notes = $stmt->fetchAll(PDO::FETCH_ASSOC);
+		foreach ($notes as &$note) {
+			$note = $this->normalizeNoteRow($note);
+		}
+		unset($note);
+
+		return $notes;
+	}
+
+	/**
+	 * 按 id 查记事（更新前读取原值 / 新增与更新后回读，保证出参与列表同源）
+	 *
+	 * 调用方拿到 null 即代表 id 不存在。
+	 */
+	public function getNoteById(int $id): ?array
+	{
+		$stmt = $this->pdo->prepare(
+			'SELECT id, title, content, created_at, updated_at FROM notes WHERE id = :id'
+		);
+		$stmt->execute([':id' => $id]);
+		$note = $stmt->fetch(PDO::FETCH_ASSOC);
+
+		return $note === false ? null : $this->normalizeNoteRow($note);
+	}
+
+	/**
+	 * 新增记事（refinements-v0.1.3 R8）
+	 *
+	 * 时间一律由服务端生成（Asia/Shanghai，bootstrap 已设置）；created_at 与
+	 * updated_at 同值。title 的派生与长度校验由上层 Utils\NotePayload 完成，本方法只落库。
+	 */
+	public function createNote(string $title, string $content): ?array
+	{
+		$now = date('Y-m-d H:i:s');
+		$stmt = $this->pdo->prepare(
+			'INSERT INTO notes (title, content, created_at, updated_at)
+			VALUES (:title, :content, :created_at, :updated_at)'
+		);
+		$stmt->execute([
+			':title' => $title,
+			':content' => $content,
+			':created_at' => $now,
+			':updated_at' => $now,
+		]);
+
+		return $this->getNoteById((int)$this->pdo->lastInsertId());
+	}
+
+	/**
+	 * 更新记事标题与内容（refinements-v0.1.3 R8），刷新 updated_at
+	 *
+	 * 由上层把「部分更新」补齐为完整字段后传入；不存在时回读返回 null，
+	 * 不依赖 rowCount 对「同值更新」的计数口径。
+	 */
+	public function updateNote(int $id, string $title, string $content): ?array
+	{
+		$now = date('Y-m-d H:i:s');
+		$stmt = $this->pdo->prepare(
+			'UPDATE notes
+			SET title = :title, content = :content, updated_at = :updated_at
+			WHERE id = :id'
+		);
+		$stmt->execute([
+			':title' => $title,
+			':content' => $content,
+			':updated_at' => $now,
+			':id' => $id,
+		]);
+
+		return $this->getNoteById($id);
+	}
+
+	/**
+	 * 删除单条记事（refinements-v0.1.3 R8），返回受影响行数供上层区分不存在
+	 */
+	public function deleteNote(int $id): int
+	{
+		$stmt = $this->pdo->prepare('DELETE FROM notes WHERE id = :id');
+		$stmt->execute([':id' => $id]);
+
+		return $stmt->rowCount();
+	}
+
+	/**
+	 * 记事行出参归一：id 转 int
+	 */
+	private function normalizeNoteRow(array $note): array
+	{
+		$note['id'] = (int)$note['id'];
+
+		return $note;
+	}
+
+	/**
 	 * 状态归一：非法或缺失一律回落到 active，与建表 CHECK 约束保持一致
 	 */
 	private function normalizeAuthorizationStatus($status): string
@@ -2939,6 +3046,11 @@ class Repository
 				return false;
 			}
 
+			// 记事表与索引（refinements-v0.1.3 R8）：与 migrate() 共用同一幂等方法
+			if (!$this->setupNotesTable()) {
+				return false;
+			}
+
 			// Skill 安装任务表（refinements-v0.1.2 §4.4 方案 B）：与 migrate() 共用同一建表方法
 			if (!$this->setupSkillInstallTasksTable()) {
 				return false;
@@ -3065,6 +3177,12 @@ class Repository
 		// 同时兜底「表已存在但索引缺失」的历史库
 		if (!$this->setupTodosTable()) {
 			throw new Exception('Failed to set up todos table');
+		}
+
+		// 记事表与索引（refinements-v0.1.3 R8）：老库在这里补齐，建表与建索引
+		// 合并在 setupNotesTable() 内且全是 IF NOT EXISTS，与 setupDatabase() 一致
+		if (!$this->setupNotesTable()) {
+			throw new Exception('Failed to set up notes table');
 		}
 
 		// 标签模块隔离（PRD O-9）：补 module 列、迁移历史数据、更换唯一索引，每一步都幂等
@@ -4179,6 +4297,32 @@ class Repository
 			)');
 
 			$this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_todos_done_created ON todos (done, created_at)');
+			return true;
+		} catch (Exception $e) {
+			return false;
+		}
+	}
+
+	/**
+	 * 创建记事表与索引（refinements-v0.1.3 R8）
+	 *
+	 * setupDatabase()（新库）与 migrate()（老库增量）共用本方法，两条路径的 DDL
+	 * 完全一致；建表与建索引都是 IF NOT EXISTS，老库每请求重复执行也幂等。
+	 * title 允许空串（由接口层保底派生，不依赖数据库约束）；索引 (created_at)
+	 * 服务「最新在上」的列表排序。
+	 */
+	public function setupNotesTable(): bool
+	{
+		try {
+			$this->pdo->exec('CREATE TABLE IF NOT EXISTS notes (
+				id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+				title TEXT NOT NULL DEFAULT(\'\'),
+				content TEXT NOT NULL,
+				created_at TEXT NOT NULL,
+				updated_at TEXT NOT NULL
+			)');
+
+			$this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_notes_created ON notes (created_at)');
 			return true;
 		} catch (Exception $e) {
 			return false;

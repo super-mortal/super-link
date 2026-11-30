@@ -1,12 +1,11 @@
-import { type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import Markdown, { type Components } from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { toast } from 'sonner';
 import {
   ArrowLeft,
   Check,
+  Copy,
   Download,
   File as FileIcon,
   FileQuestion,
@@ -27,12 +26,15 @@ import { Spinner } from '@/components/ui/spinner.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.tsx';
 import { Separator } from '@/components/ui/separator.tsx';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip.tsx';
 import { DeleteDialog } from '@/components/Table/Controls/DeleteDialog.tsx';
 import { SourceBadge, UpdateBadge } from '@/components/Table/Fields/SourceBadge.tsx';
 import { normalizedSourceURL } from '@/components/Table/Fields/moduleItem.ts';
 import { TagPath } from '@/components/EditItem/TagPath.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
+import { SkillMarkdown } from '@/components/Skill/SkillMarkdown.tsx';
+import { copyText } from '@/lib/copyText.ts';
 import { cn, getColorClass, normalizeQuery } from '@/lib/utils.ts';
 import type { SkillDetailType } from '@/lib/types.ts';
 
@@ -43,6 +45,9 @@ const LAST_CHECK_STORAGE_PREFIX = 'sl-skill-last-check-';
 const RANDOM_TAG_COLORS = ['gray', 'green', 'red', 'yellow', 'aqua', 'black'] as const;
 
 type PendingActionType = 'check' | 'update' | 'export' | 'delete' | null;
+
+/** SKILL.md 展示模式：以 Markdown 渲染或直接看原文 */
+type MarkdownViewType = 'rendered' | 'raw';
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
@@ -65,57 +70,6 @@ const writeLastCheck = (skillID: number, value: string): void => {
   } catch {
     // 隐私模式下 sessionStorage 可能不可写，最近检查时间降级为不展示
   }
-};
-
-/** SKILL.md 渲染样式：全部走语义色，明暗主题共用一套（不开启 raw HTML） */
-const markdownComponents: Components = {
-  h1: ({ children }) => <h1 className="mt-5 mb-2 text-[15px] leading-6 font-semibold first:mt-0">{children}</h1>,
-  h2: ({ children }) => <h2 className="mt-5 mb-2 text-[14px] leading-6 font-semibold first:mt-0">{children}</h2>,
-  h3: ({ children }) => <h3 className="mt-4 mb-1.5 text-[13.5px] leading-6 font-semibold">{children}</h3>,
-  h4: ({ children }) => <h4 className="mt-3 mb-1 text-[13px] leading-6 font-semibold">{children}</h4>,
-  p: ({ children }) => <p className="text-muted-foreground my-2 text-[13px] leading-7">{children}</p>,
-  ul: ({ children }) => (
-    <ul className="text-muted-foreground my-2 list-disc space-y-1 pl-5 text-[13px] leading-7">{children}</ul>
-  ),
-  ol: ({ children }) => (
-    <ol className="text-muted-foreground my-2 list-decimal space-y-1 pl-5 text-[13px] leading-7">{children}</ol>
-  ),
-  li: ({ children, className }) => <li className={cn('leading-7 marker:text-current', className)}>{children}</li>,
-  a: ({ href, children }) => (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="text-primary decoration-primary/40 underline underline-offset-2 hover:decoration-current"
-    >
-      {children}
-    </a>
-  ),
-  strong: ({ children }) => <strong className="text-foreground font-semibold">{children}</strong>,
-  em: ({ children }) => <em className="text-foreground italic">{children}</em>,
-  del: ({ children }) => <del className="opacity-70">{children}</del>,
-  blockquote: ({ children }) => (
-    <blockquote className="text-muted-foreground border-primary/40 my-3 border-l-2 pl-3 italic">{children}</blockquote>
-  ),
-  code: ({ className, children }) => (
-    <code className={cn('bg-muted rounded px-1.5 py-0.5 font-mono text-[12px] break-all', className)}>{children}</code>
-  ),
-  pre: ({ children }) => (
-    // 代码块两套主题都保持深色底：浅色用 foreground 反色，深色用 muted，均为语义 token
-    <pre className="bg-foreground text-background dark:bg-muted dark:text-foreground my-3 overflow-x-auto rounded-md p-4 text-[12.5px] leading-6 [&>code]:bg-transparent [&>code]:p-0 [&>code]:break-normal">
-      {children}
-    </pre>
-  ),
-  table: ({ children }) => (
-    <div className="my-3 overflow-x-auto rounded-md border">
-      <table className="w-full border-collapse text-[12.5px]">{children}</table>
-    </div>
-  ),
-  thead: ({ children }) => <thead className="bg-muted/60 text-foreground">{children}</thead>,
-  th: ({ children }) => <th className="border-b px-3 py-1.5 text-left font-medium">{children}</th>,
-  td: ({ children }) => <td className="text-muted-foreground border-b px-3 py-1.5 align-top">{children}</td>,
-  hr: () => <hr className="my-4 border-t" />,
-  img: ({ src, alt }) => <img src={src} alt={alt ?? ''} className="my-3 max-w-full rounded-md border" />,
 };
 
 /** 右栏基本信息的一行：标签左，值右（值可省略号截断或换行） */
@@ -293,6 +247,10 @@ export const SkillDetail = observer(() => {
   const [isLoading, setIsLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<PendingActionType>(null);
   const [lastCheckAt, setLastCheckAt] = useState<string | null>(null);
+  const [markdownView, setMarkdownView] = useState<MarkdownViewType>('rendered');
+  const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
+  const [hasDescriptionOverflow, setHasDescriptionOverflow] = useState(false);
+  const descriptionRef = useRef<HTMLParagraphElement | null>(null);
 
   const loadDetail = useCallback(
     async (silent = false) => {
@@ -329,6 +287,34 @@ export const SkillDetail = observer(() => {
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
+
+  // 切换 Skill 时复位描述展开态，避免上一页的展开状态带到下一页
+  useEffect(() => {
+    setIsDescriptionExpanded(false);
+  }, [skillID]);
+
+  // 描述默认 2 行截断（R13）：只有真正溢出时才显示「展开 / 收起」，短描述不占额外高度。
+  // 展开态下元素不再截断、无法比较高度，此时保留上一次结论，保证「收起」入口还在。
+  useEffect(() => {
+    if (isLoading || isDescriptionExpanded || detail === null) {
+      return;
+    }
+
+    const element = descriptionRef.current;
+
+    if (element === null) {
+      return;
+    }
+
+    const measure = () => setHasDescriptionOverflow(element.scrollHeight > element.clientHeight + 1);
+
+    measure();
+    // 侧栏拖拽 / 窗口缩放会改变换行位置，宽度变化后需要重新判断是否还需要「展开」
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+
+    return () => observer.disconnect();
+  }, [isLoading, isDescriptionExpanded, detail]);
 
   // 直接进入详情（非列表跳转）时没有历史记录，退回列表页
   const goBack = () => {
@@ -437,6 +423,11 @@ export const SkillDetail = observer(() => {
   const isBusy = pendingAction !== null;
   const isUpload = skill.source_type !== 'github';
 
+  // 复制完整 SKILL.md（含 frontmatter），toast 只说「已复制」，不把正文带进通知
+  const copyMarkdown = async () => {
+    await copyText(content);
+  };
+
   return (
     <Dashboard>
       <div className="no-scrollbar h-full overflow-y-auto">
@@ -454,19 +445,35 @@ export const SkillDetail = observer(() => {
           </div>
 
           <div className="bg-card rounded-lg border p-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
+            {/* 左侧弹性、右侧固定：长描述只在左列内部截断，不再把操作区顶到下一行；<900px 才整体换行（R13） */}
+            <div className="flex flex-col gap-4 min-[900px]:flex-row min-[900px]:items-start min-[900px]:justify-between">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-lg font-semibold break-all">{skill.name}</h1>
                   <SourceBadge sourceType={skill.source_type} />
                   {hasUpdate && <UpdateBadge />}
                 </div>
-                <p className="text-muted-foreground mt-2 max-w-2xl text-[13px] leading-relaxed break-words">
+                <p
+                  ref={descriptionRef}
+                  className={cn(
+                    'text-muted-foreground mt-2 max-w-2xl text-[13px] leading-relaxed break-words',
+                    !isDescriptionExpanded && 'line-clamp-2'
+                  )}
+                >
                   {skill.description || '暂无描述'}
                 </p>
+                {hasDescriptionOverflow && (
+                  <button
+                    type="button"
+                    onClick={() => setIsDescriptionExpanded((previous) => !previous)}
+                    className="text-primary mt-1 text-[12px] hover:underline"
+                  >
+                    {isDescriptionExpanded ? '收起' : '展开'}
+                  </button>
+                )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-none flex-wrap items-center gap-2">
                 <NoUpstreamGuard guarded={isUpload}>
                   <Button
                     variant="outline"
@@ -506,19 +513,50 @@ export const SkillDetail = observer(() => {
 
           <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="bg-card rounded-lg border p-5 lg:col-span-2">
-              <div className="mb-3 flex items-center gap-2 border-b pb-3">
+              <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-3">
                 <FileText className="text-muted-foreground size-4" />
                 <span className="text-[13px] font-medium">SKILL.md</span>
                 <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11px]">只读预览</span>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <ToggleGroup
+                    variant="outline"
+                    size="sm"
+                    type="single"
+                    value={markdownView}
+                    onValueChange={(value: MarkdownViewType) => {
+                      // Radix 单选组再次点击已选项会回调空串：展示模式没有「取消」语义，忽略
+                      if (value) {
+                        setMarkdownView(value);
+                      }
+                    }}
+                  >
+                    <ToggleGroupItem value="rendered" className="px-2 text-[12px]">
+                      渲染
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="raw" className="px-2 text-[12px]">
+                      原文
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={copyMarkdown}
+                    title="复制 SKILL.md"
+                    aria-label="复制 SKILL.md"
+                  >
+                    <Copy />
+                  </Button>
+                </div>
               </div>
               {content.trim() === '' ? (
                 <p className="text-muted-foreground text-[13px]">暂无 SKILL.md 内容</p>
+              ) : markdownView === 'raw' ? (
+                // 原文视图保留完整文件内容（含 frontmatter），等宽 + 内部滚动，不撑高页面
+                <pre className="no-scrollbar bg-muted/30 max-h-[60vh] overflow-auto rounded-md border p-3 font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap">
+                  {content}
+                </pre>
               ) : (
-                <div className="max-w-none">
-                  <Markdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
-                    {content}
-                  </Markdown>
-                </div>
+                <SkillMarkdown content={content} />
               )}
             </div>
 

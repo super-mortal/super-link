@@ -12,7 +12,6 @@ import {
   BackupRestoreModeType,
   BackupRestoreResultType,
   CreateUserType,
-  GithubAccessModeType,
   GroupDictItemType,
   ItemType,
   LoginType,
@@ -2045,10 +2044,13 @@ class MainStore {
   };
 
   /**
-   * O-5：测试连接（HEAD 探测）。不可达时后端同样返回 200 + reachable=false，
-   * 由调用方展示结果；只有参数校验失败才走 runRequest 的错误 toast。
+   * O-5 / R15：测试连接（git ls-remote 双路探测）。不可达时后端同样返回
+   * 200 + reachable=false，由调用方展示结果；只有参数校验失败才走错误 toast。
+   * 请求体带出站代理字段，允许测试尚未保存的表单值。
    */
-  testNetworkConnection = async (values: { mode: GithubAccessModeType; proxy_prefix: string }) => {
+  testNetworkConnection = async (
+    values: Pick<NetworkSettingsType, 'mode' | 'proxy_prefix' | 'outbound_proxy_type' | 'outbound_proxy_url'>
+  ) => {
     const response = await this.runRequest(API_ENDPOINTS.settings.networkTest, 'POST', values, '测试连接失败', true);
 
     if (response === null || !response.data) {

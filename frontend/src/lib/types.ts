@@ -418,21 +418,52 @@ export type VaultImportModeType = 'merge' | 'replace';
 /** GitHub 网络访问三档策略（PRD O-5，与后端 Config::GITHUB_ACCESS_MODES 一致） */
 export type GithubAccessModeType = 'auto' | 'proxy' | 'direct';
 
+/**
+ * 出站代理类型（refinements-v0.1.3 R19，与后端 Config::OUTBOUND_PROXY_TYPES 一致）。
+ * none 直连；http 使用 HTTP / HTTPS 代理；socks5 实际以 socks5h（DNS 交给代理解析）。
+ */
+export type OutboundProxyTypeType = 'none' | 'http' | 'socks5';
+
 /** 设置 → 网络：GET 返回 / POST 保存的配置结构（数据库设置优先，环境变量仅初始默认值） */
 export type NetworkSettingsType = {
   mode: GithubAccessModeType;
-  /** 代理前缀，如 https://gh-proxy.com/；空串表示未配置 */
+  /** 加速前缀，如 https://gh-proxy.com/；空串表示未配置 */
   proxy_prefix: string;
   /** 是否启用应用版本检查（关闭后不再请求 api.github.com） */
   update_check: boolean;
+  /** 出站代理类型（R19）：独立于加速前缀，作用于 git / GitHub API / Watchtower */
+  outbound_proxy_type: OutboundProxyTypeType;
+  /** 出站代理地址，如 http://host:8080；空串表示未配置；socks5 由后端统一规范为 socks5h */
+  outbound_proxy_url: string;
 };
 
-/** 测试连接结果：只做 HEAD 探测，不可达时也返回 200 + reachable=false */
-export type NetworkTestResultType = {
+/** 单路探测结果（R15，后端 Probe = kind/target/reachable/elapsed_ms/exit_code/error） */
+export type NetworkProbeResultType = {
+  kind: 'direct' | 'proxy';
+  /** 实际探测目标（走加速前缀时含前缀） */
+  target: string;
   reachable: boolean;
-  /** 实际探测的目标（走代理时含代理前缀） */
+  elapsed_ms: number;
+  /** git 退出码：124 / 137 表示超时，-1 表示未实际执行 */
+  exit_code: number;
+  error: string | null;
+};
+
+/**
+ * 测试连接结果（refinements-v0.1.3 R15）：固定仓库 git ls-remote 双路探测。
+ * direct / proxy 为 null 表示该路本次未探测（direct 档不测代理、auto 未填前缀不测代理）。
+ * reachable / target / elapsed_ms / error 为兼容旧前端的结论项。
+ */
+export type NetworkTestResultType = {
+  method: 'git-ls-remote';
+  results: {
+    direct: NetworkProbeResultType | null;
+    proxy: NetworkProbeResultType | null;
+  };
+  reachable: boolean;
   target: string;
   elapsed_ms: number;
+  exit_code?: number;
   error: string | null;
 };
 

@@ -57,6 +57,8 @@ export const TableLayout = ({ table, rows, visibleFields }: ModuleTableLayoutPro
                     <TableCell
                       key={cell.id}
                       className={cn(
+                        // 默认允许换行（描述列靠 line-clamp 截断）；列 meta.class 放在后面，
+                        // 经 twMerge 后置生效，可把日期 / 指纹等列覆盖为 whitespace-nowrap（R12）
                         'px-4 py-2.5 text-left align-middle break-normal whitespace-normal',
                         cell.column.columnDef.meta?.class || '',
                         isPinned && 'bg-card sticky right-0 z-10'

@@ -50,7 +50,8 @@ const tagsColumn: ColumnDef<ModuleItemType> = {
   accessorKey: 'tags',
   enableSorting: false,
   enableHiding: true,
-  meta: { class: 'min-w-xs' },
+  // R12：标签列限宽单行，超出裁切，避免多行标签把行高撑开
+  meta: { class: 'min-w-[9rem] max-w-[14rem]' },
 
   filterFn: (row, columnId, filterValue: number[] | 'none' | null) => {
     if (filterValue === null) {
@@ -68,7 +69,7 @@ const tagsColumn: ColumnDef<ModuleItemType> = {
       return null;
     }
     return (
-      <div className="flex w-full flex-wrap gap-1 py-2 leading-6.5">
+      <div className="flex max-w-[14rem] items-center gap-1 overflow-hidden py-1">
         {tagIDs.map((tagID) => (
           <TagBadge key={tagID} tagID={tagID} />
         ))}
@@ -109,29 +110,41 @@ const FIELD_COLUMN_DEFS: Record<string, ColumnDef<ModuleItemType>> = {
     accessorKey: 'description',
     enableSorting: true,
     enableHiding: true,
-    meta: { class: 'min-w-xs' },
+    // R12：描述列两行截断 + 悬浮 title 看全文，宽度收敛在 18~28rem
+    meta: { class: 'min-w-[18rem] max-w-[28rem]' },
+    cell: ({ row }) => {
+      const value = row.getValue('description') as string | null;
+      if (!value) {
+        return null;
+      }
+      return (
+        <div className="line-clamp-2 max-w-[28rem]" title={value}>
+          {value}
+        </div>
+      );
+    },
   },
   created_at: {
     accessorKey: 'created_at',
     enableSorting: true,
     enableHiding: true,
-    meta: { class: 'min-w-[170px]' },
+    meta: { class: 'min-w-[9.5rem] whitespace-nowrap' },
   },
   installed_at: {
     accessorKey: 'installed_at',
     enableSorting: true,
     enableHiding: true,
-    meta: { class: 'min-w-[170px]' },
+    meta: { class: 'min-w-[9.5rem] whitespace-nowrap' },
   },
   fingerprint: {
     accessorKey: 'fingerprint',
     enableSorting: true,
     enableHiding: true,
-    meta: { class: 'min-w-[140px]' },
+    meta: { class: 'min-w-[7rem] whitespace-nowrap' },
     cell: ({ row }) => {
       const value = row.getValue('fingerprint') as string;
       return (
-        <code className="font-mono text-xs break-all" title={value}>
+        <code className="font-mono text-xs" title={value}>
           {value}
         </code>
       );
@@ -150,14 +163,15 @@ export const buildTitleColumn = (module: ModuleKey): ColumnDef<ModuleItemType> =
     enableSorting: true,
     // 标题是固定列，不参与字段勾选（可勾选清单只来自 MODULES.fields）
     enableHiding: false,
-    meta: { class: 'min-w-xs' },
+    // R12：标题列单行省略，宽度收敛在 11~17rem，徽章不挤压标题
+    meta: { class: 'min-w-[11rem] max-w-[17rem]' },
     cell: ({ row }) => {
       const item = row.original;
       const skill = isSkillItem(item);
 
       return (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-medium" title={moduleConfig.titleOf(item)}>
+        <div className="flex max-w-[17rem] min-w-0 items-center gap-1.5">
+          <span className="min-w-0 truncate font-medium" title={moduleConfig.titleOf(item)}>
             {moduleConfig.titleOf(item)}
           </span>
           {skill && <SourceBadge sourceType={item.source_type} />}
@@ -186,7 +200,7 @@ const updatedAtSortColumn: ColumnDef<ModuleItemType> = {
   header: '更新时间',
   enableSorting: true,
   enableHiding: true,
-  meta: { class: 'min-w-[170px]' },
+  meta: { class: 'min-w-[9.5rem] whitespace-nowrap' },
 };
 
 /** 列集合 = 固定列（多选 / 标题 / 操作）+ MODULES.fields + 隐藏的排序数据通道 */

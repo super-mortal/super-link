@@ -15,13 +15,24 @@ class Config
 	public const string SETTING_KEY_GITHUB_ACCESS_MODE = 'github_access_mode';
 	public const string SETTING_KEY_GITHUB_PROXY_PREFIX = 'github_proxy_prefix';
 	public const string SETTING_KEY_APP_UPDATE_CHECK = 'app_update_check';
+	// 出站代理（refinements-v0.1.3 R19）：独立于 GitHub 三档「加速前缀」，作用于 git / GitHub API / Watchtower
+	public const string SETTING_KEY_OUTBOUND_PROXY_TYPE = 'outbound_proxy_type';
+	public const string SETTING_KEY_OUTBOUND_PROXY_URL = 'outbound_proxy_url';
 
 	protected const string GITHUB_ACCESS_MODE_DEFAULT = 'auto';
 	protected const string GITHUB_PROXY_PREFIX_DEFAULT = '';
 	protected const string APP_UPDATE_CHECK_DEFAULT = '1';
+	protected const string OUTBOUND_PROXY_TYPE_DEFAULT = 'none';
+	protected const string OUTBOUND_PROXY_URL_DEFAULT = '';
 
 	/** 合法访问策略：auto（优先直连，失败再走代理）/ proxy（始终代理）/ direct（直连） */
 	protected const array GITHUB_ACCESS_MODES = ['auto', 'proxy', 'direct'];
+
+	/** 合法出站代理类型：none（直连）/ http（HTTP / HTTPS 代理）/ socks5（SOCKS5，DNS 交给代理） */
+	protected const array OUTBOUND_PROXY_TYPES = ['none', 'http', 'socks5'];
+
+	/** 出站代理地址允许的 scheme；socks5 保存 / 读取时统一规范为 socks5h */
+	protected const array OUTBOUND_PROXY_SCHEMES = ['http', 'https', 'socks5', 'socks5h'];
 
 	/** 单请求内缓存：一次请求里 clone / fetch / 版本检查可能多次读取设置 */
 	private static ?array $settings_cache = null;
@@ -112,6 +123,55 @@ class Config
 	}
 
 	/**
+	 * 出站代理类型（R19）：none / http / socks5
+	 *
+	 * 数据库设置优先；环境变量 HTTP_PROXY / HTTPS_PROXY 只作初始默认值，
+	 * 类型由地址 scheme 推断（socks5 / socks5h → socks5，http / https → http）。
+	 */
+	public static function getOutboundProxyType(): string
+	{
+		$raw = self::getSetting(self::SETTING_KEY_OUTBOUND_PROXY_TYPE);
+		if ($raw === null) {
+			$raw = self::inferOutboundProxyTypeFromEnv(self::getOutboundProxyEnvValue());
+		}
+
+		return self::normalizeOutboundProxyType($raw);
+	}
+
+	/**
+	 * 出站代理地址（R19），如 http://user:pass@host:8080 或 socks5h://host:1080
+	 *
+	 * 空字符串表示未配置；非法值回落为空（等价直连）并写 error_log。
+	 * 返回的 socks5 地址已统一规范为 socks5h（DNS 交由代理解析）。
+	 */
+	public static function getOutboundProxyUrl(): string
+	{
+		$raw = self::getSetting(self::SETTING_KEY_OUTBOUND_PROXY_URL);
+		if ($raw === null) {
+			$raw = self::getOutboundProxyEnvValue();
+		}
+
+		return self::normalizeOutboundProxyUrl((string)$raw) ?? '';
+	}
+
+	/**
+	 * 交给 Guzzle 的 proxy 选项与 git 的 http.proxy / https.proxy 使用的地址
+	 *
+	 * 类型为 none 或地址为空时返回 null（调用方保持直连），保证 git 与 Guzzle
+	 * 引用同一份解析结果，不在各处重复解析配置。
+	 */
+	public static function getOutboundProxyForCurl(): ?string
+	{
+		if (self::getOutboundProxyType() === 'none') {
+			return null;
+		}
+
+		$url = self::getOutboundProxyUrl();
+
+		return $url === '' ? null : $url;
+	}
+
+	/**
 	 * 归一化访问策略：仅接受三档，其余回落默认值并记日志
 	 */
 	public static function normalizeGithubAccessMode(mixed $raw): string
@@ -164,6 +224,75 @@ class Config
 		return $normalized;
 	}
 
+	/**
+	 * 归一化出站代理类型（R19）
+	 *
+	 * 读取端兜底：非法 / 空值一律回落 none 并记日志，避免坏配置让所有网络调用不可用。
+	 * 保存端（SettingsNetworkUpdateController）会先做白名单校验并 400，不依赖这里的回落。
+	 */
+	public static function normalizeOutboundProxyType(mixed $raw): string
+	{
+		$type = strtolower(trim((string)$raw));
+		if (in_array($type, self::OUTBOUND_PROXY_TYPES, true)) {
+			return $type;
+		}
+
+		if ($type !== '') {
+			error_log(sprintf(
+				'[Config] 非法的出站代理类型：%s，已回退为 %s',
+				$raw,
+				self::OUTBOUND_PROXY_TYPE_DEFAULT
+			));
+		}
+
+		return self::OUTBOUND_PROXY_TYPE_DEFAULT;
+	}
+
+	/**
+	 * 归一化出站代理地址（R19）
+	 *
+	 * 只接受 http / https / socks5 / socks5h scheme（禁止 file:// 等），
+	 * 允许 user:pass@host:port 认证，不允许 query / fragment / 非根路径；
+	 * socks5 统一改写成 socks5h（DNS 解析交给代理完成，避免本地解析失败）。
+	 *
+	 * 返回 null 表示非法（调用方决定是拒绝保存还是回落直连），空字符串表示未配置。
+	 */
+	public static function normalizeOutboundProxyUrl(string $raw): ?string
+	{
+		$url = trim($raw);
+		if ($url === '') {
+			return '';
+		}
+
+		$parts = parse_url($url);
+		$scheme = is_array($parts) ? strtolower((string)($parts['scheme'] ?? '')) : '';
+		$is_valid = is_array($parts)
+			&& in_array($scheme, self::OUTBOUND_PROXY_SCHEMES, true)
+			&& !empty($parts['host'])
+			&& !isset($parts['query'])
+			&& !isset($parts['fragment'])
+			&& (!isset($parts['path']) || $parts['path'] === '' || $parts['path'] === '/');
+
+		if (!$is_valid) {
+			error_log(sprintf('[Config] 非法的出站代理地址：%s，已按未配置处理', $raw));
+			return null;
+		}
+
+		$normalized = $scheme === 'socks5'
+			? 'socks5h://' . substr($url, strlen('socks5://'))
+			: $url;
+		// 代理地址不需要末尾斜杠，统一去掉，保证同一代理只对应一种字符串形态
+		$normalized = rtrim($normalized, '/');
+
+		// 字符白名单：挡掉空格 / 引号等会破坏 git -c 参数或 Guzzle proxy 配置的内容
+		if (preg_match('#^(?:https?|socks5h)://[A-Za-z0-9._~%!$&\'()*+,;=:@/-]+$#', $normalized) !== 1) {
+			error_log(sprintf('[Config] 非法的出站代理地址：%s，已按未配置处理', $raw));
+			return null;
+		}
+
+		return $normalized;
+	}
+
 	/** 保存设置后调用：让同一请求内的后续读取立刻看到新值 */
 	public static function clearSettingsCache(): void
 	{
@@ -173,6 +302,32 @@ class Config
 	private static function getSetting(string $key): ?string
 	{
 		return self::getStoredSettings()[$key] ?? null;
+	}
+
+	/**
+	 * 环境变量里的初始出站代理地址（HTTPS_PROXY 优先，其次 HTTP_PROXY）
+	 */
+	private static function getOutboundProxyEnvValue(): string
+	{
+		return (string)(getenv('HTTPS_PROXY') ?: getenv('HTTP_PROXY') ?: self::OUTBOUND_PROXY_URL_DEFAULT);
+	}
+
+	/**
+	 * 由环境变量代理地址的 scheme 推断代理类型（无地址时即 none）
+	 */
+	private static function inferOutboundProxyTypeFromEnv(string $url): string
+	{
+		$parts = parse_url(trim($url));
+		$scheme = is_array($parts) ? strtolower((string)($parts['scheme'] ?? '')) : '';
+
+		if ($scheme === 'socks5' || $scheme === 'socks5h') {
+			return 'socks5';
+		}
+		if ($scheme === 'http' || $scheme === 'https') {
+			return 'http';
+		}
+
+		return self::OUTBOUND_PROXY_TYPE_DEFAULT;
 	}
 
 	/**

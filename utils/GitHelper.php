@@ -80,11 +80,16 @@ class GitHelper
 	}
 
 	/**
-	 * 按「设置 → 网络」的三档策略执行会访问 GitHub 的 git 命令（O-5）
+	 * 按「设置 → 网络」的策略执行会访问 GitHub 的 git 命令（O-5，refinements-v0.1.3 R19）
 	 *
-	 * - direct：只直连；
-	 * - proxy：始终带代理前缀，未配置代理地址时直接报错、不发请求；
-	 * - auto：先以短超时直连，失败后带代理前缀重试；未配置代理时退化为纯直连。
+	 * - direct：不使用加速前缀；
+	 * - proxy：始终使用加速前缀，未配置前缀时直接报错、不发请求；
+	 * - auto：先以短超时直连，失败后使用加速前缀重试；未配置前缀时退化为纯直连。
+	 *
+	 * 叠加语义（R19）：加速前缀（git -c url.<prefix>.insteadOf）与出站代理
+	 * （git -c http.proxy / https.proxy）是两套独立配置、可同时生效——direct 只表示
+	 * 「不用加速前缀」，**不代表绕过出站代理**；只要设置里选了出站代理，
+	 * 所有档位的 git 网络命令都会带上代理参数。
 	 *
 	 * 数据库 source_url 与 .git/config 里始终是原始 GitHub 地址，代理只作为传输层
 	 * 前缀（git -c url.<prefix>.insteadOf），换代理或去掉代理都继续可用。
@@ -95,28 +100,31 @@ class GitHelper
 	{
 		$mode = Config::getGithubAccessMode();
 		$prefix = Config::getGithubProxyPrefix();
+		// 出站代理独立于三档策略：null 表示未启用 / 未配置，命令保持原样
+		$outbound_proxy = Config::getOutboundProxyForCurl();
 
 		if ($mode === 'proxy' && $prefix === '') {
 			throw new DataWriteException('[SL-IO-0004] 当前为「始终使用代理」但未配置代理地址，请在「设置 → 网络」填写后重试');
 		}
 
 		if ($mode === 'direct' || $prefix === '') {
-			$this->run($args, $timeout_seconds, $operation);
+			// direct 仍带出站代理（如有），只是不加加速前缀
+			$this->run($this->withTransportOptions($args, '', $outbound_proxy), $timeout_seconds, $operation);
 			return;
 		}
 
 		if ($mode === 'proxy') {
-			$this->run($this->withProxyPrefix($args, $prefix), $timeout_seconds, $operation);
+			$this->run($this->withTransportOptions($args, $prefix, $outbound_proxy), $timeout_seconds, $operation);
 			return;
 		}
 
 		// auto：直连失败（超时 / 连接错误）才走代理。仓库不存在一类的确定性错误也会重试一次，
 		// 代理侧会给出同样的失败原因；两次都失败时以代理侧错误为准并注明已尝试的路径
 		try {
-			$this->run($args, self::DIRECT_TIMEOUT_SECONDS, $operation);
+			$this->run($this->withTransportOptions($args, '', $outbound_proxy), self::DIRECT_TIMEOUT_SECONDS, $operation);
 		} catch (DataWriteException $direct_error) {
 			try {
-				$this->run($this->withProxyPrefix($args, $prefix), $timeout_seconds, $operation);
+				$this->run($this->withTransportOptions($args, $prefix, $outbound_proxy), $timeout_seconds, $operation);
 			} catch (DataWriteException $proxy_error) {
 				throw new DataWriteException(
 					$proxy_error->getMessage() . '（自动模式已依次尝试直连与代理）',
@@ -128,20 +136,36 @@ class GitHelper
 	}
 
 	/**
-	 * 给 git 命令追加代理前缀改写规则
+	 * 给 git 命令注入传输层参数：加速前缀改写 + 出站代理
 	 *
-	 * 每条 insteadOf 对应一个受支持的原始地址（PROXIED_ORIGINS），同前缀的多条规则
-	 * git 会全部应用；$args[0] 约定为 git，其余参数原样跟随。
+	 * - 加速前缀：每条 insteadOf 对应一个受支持的原始地址（PROXIED_ORIGINS），同前缀的
+	 *   多条规则 git 会全部应用；
+	 * - 出站代理：http.proxy / https.proxy 同时指向同一个代理地址（socks5 已规范为 socks5h）。
+	 * 两者独立判断、可同时注入；$args[0] 约定为 git，其余参数原样跟随。
 	 */
-	private function withProxyPrefix(array $args, string $prefix): array
+	private function withTransportOptions(array $args, string $prefix, ?string $outbound_proxy): array
 	{
-		$prefixed = ['git'];
-		foreach (self::PROXIED_ORIGINS as $origin) {
-			$prefixed[] = '-c';
-			$prefixed[] = "url.{$prefix}.insteadOf={$origin}";
+		$options = [];
+
+		if ($prefix !== '') {
+			foreach (self::PROXIED_ORIGINS as $origin) {
+				$options[] = '-c';
+				$options[] = "url.{$prefix}.insteadOf={$origin}";
+			}
 		}
 
-		return [...$prefixed, ...array_slice($args, 1)];
+		if ($outbound_proxy !== null && $outbound_proxy !== '') {
+			$options[] = '-c';
+			$options[] = "http.proxy={$outbound_proxy}";
+			$options[] = '-c';
+			$options[] = "https.proxy={$outbound_proxy}";
+		}
+
+		if ($options === []) {
+			return $args;
+		}
+
+		return ['git', ...$options, ...array_slice($args, 1)];
 	}
 
 	/**

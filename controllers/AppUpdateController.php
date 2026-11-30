@@ -20,7 +20,14 @@ class AppUpdateController implements ControllerInterface
 			throw new ValidationException('自动更新未配置，请手动更新');
 		}
 
-		$client = new Client(['timeout' => 20, 'http_errors' => false]);
+		// R19：Watchtower 调用同样走「设置 → 网络」的出站代理（未配置时直连）
+		$client_options = ['timeout' => 20, 'http_errors' => false];
+		$outbound_proxy = Config::getOutboundProxyForCurl();
+		if ($outbound_proxy !== null) {
+			$client_options['proxy'] = $outbound_proxy;
+		}
+
+		$client = new Client($client_options);
 
 		try {
 			$response = $client->post($watchtower_url . '/v1/update', [

@@ -272,7 +272,13 @@ function getAppUpdateInfo(): ?array
 function fetchAppUpdateInfo(): ?array
 {
 	try {
-		$client = new Client();
+		// R19：版本检查 / Release 说明随「设置 → 网络」的出站代理走；未配置时保持直连
+		$client_options = [];
+		$outbound_proxy = Config::getOutboundProxyForCurl();
+		if ($outbound_proxy !== null) {
+			$client_options['proxy'] = $outbound_proxy;
+		}
+		$client = new Client($client_options);
 		$url = 'https://api.github.com/repos/super-mortal/super-link/releases/latest';
 
 		$app_info = getInstalledAppInfo();

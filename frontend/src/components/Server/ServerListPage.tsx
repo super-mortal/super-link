@@ -10,6 +10,7 @@ import { ServerToolbar, type ServerListViewType } from '@/components/Server/Serv
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import { SERVER_SORTS, parseServerSort } from '@/lib/serverFormat.ts';
+import { getSavedLayoutPreferenceForScope, saveLayoutPreferenceForScope } from '@/lib/utils.ts';
 
 /**
  * `/servers` 服务器列表页（PRD §5.1 / §5.5，决策 D5）。
@@ -33,10 +34,12 @@ export const ServerListPage = observer(() => {
   // 缺省「状态（在线优先）」：与后端 parseSort 的缺省方向一致
   const [sortKey, setSortKey] = React.useState(SERVER_SORTS[0].value);
   /**
-   * 视图档位（决策 D13）：页面 state，默认卡片；不做 URL 同步、不写 localStorage，
-   * 也不复用待办的模块级布局偏好（服务器列表是独立路由，视图不跨会话记忆）。
+   * 视图档位（refinements-v0.1.3 R9，撤销 D13「不记忆」）：按 `layout-servers` 记忆，
+   * 首次进入默认卡片；不写 URL。
    */
-  const [view, setView] = React.useState<ServerListViewType>('cards');
+  const [view, setView] = React.useState<ServerListViewType>(() =>
+    getSavedLayoutPreferenceForScope('servers', 'cards') === 'list' ? 'list' : 'cards'
+  );
   /**
    * 添加服务器弹窗（task15，ServerFormDialog）：新建成功后同一弹窗内切换到安装指引态
    * （Token 明文与安装命令仅此一次展示）；store.createServer 内部已刷新列表。
@@ -73,6 +76,12 @@ export const ServerListPage = observer(() => {
    */
   const openServerInstallGuide = (id: number) => navigate(`/servers/${id}`, { state: { focusInstall: true } });
 
+  /** 切换视图同时写入 `layout-servers`，刷新 / 重新打开后保持上次选择（R9） */
+  const updateView = (next: ServerListViewType) => {
+    setView(next);
+    saveLayoutPreferenceForScope('servers', next);
+  };
+
   const toolbar = (
     <ServerToolbar
       search={search}
@@ -80,7 +89,7 @@ export const ServerListPage = observer(() => {
       sortKey={sortKey}
       onSortChange={setSortKey}
       view={view}
-      onViewChange={setView}
+      onViewChange={updateView}
       onAdd={() => setAddDialogOpen(true)}
     />
   );

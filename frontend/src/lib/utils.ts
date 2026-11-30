@@ -30,46 +30,60 @@ export const normalizeQuery = (val) => {
     .trim();
 };
 
-export const getSavedLayoutPreference = (): LayoutType => {
-  return (localStorage.getItem('layout') as LayoutType) || 'list';
-};
-
-export const saveLayoutPreference = (value: LayoutType): void => {
-  try {
-    localStorage.setItem('layout', value);
-  } catch {
-    // Ignore storage errors - failing silently is acceptable for preferences
-  }
-};
-
 const isLayoutType = (value: string): value is LayoutType => value === 'list' || value === 'cards' || value === 'table';
 
 /**
- * 按模块记忆布局（PRD docs/prd/todo.md §5.1 / T3）：存储 key 为 `layout-<module>`，
- * 与全局 `layout` 分开，书签 / Skill / 账号库继续走 getSavedLayoutPreference()。
- * 首次进入（无存储）用调用方传入的 fallback（待办传 defaultLayout=cards）；存量值不在
- * 本模块可用布局内（如待办切到 table）时回落列表，避免渲染出该模块没有的视图。
+ * 视图偏好场景（refinements-v0.1.3 R9）：四个模块 key + 记事 / 服务器两个独立场景
+ * （它们不进模块注册表，但同样需要各自记住上次视图）。
  */
-export const getSavedLayoutPreferenceForModule = (module: ModuleKey, fallback: LayoutType): LayoutType => {
-  let stored: string | null = null;
-  try {
-    stored = localStorage.getItem(`layout-${module}`);
-  } catch {
-    return fallback;
-  }
-  if (!stored || !isLayoutType(stored)) {
-    return fallback;
-  }
-  const allowed = MODULES[module].layouts;
-  if (allowed && !allowed.some((layout) => layout === stored)) {
-    return 'list';
-  }
-  return stored;
+export type LayoutScope = ModuleKey | 'notes' | 'servers';
+
+const FULL_LAYOUTS: readonly LayoutType[] = ['list', 'cards', 'table'];
+const COMPACT_LAYOUTS: readonly LayoutType[] = ['list', 'cards'];
+
+/** 各场景允许的布局：待办 / 记事 / 服务器只有列表与卡片，其余三种全支持 */
+const SCOPE_LAYOUTS: Record<LayoutScope, readonly LayoutType[]> = {
+  bookmarks: MODULES.bookmarks.layouts ?? FULL_LAYOUTS,
+  skills: MODULES.skills.layouts ?? FULL_LAYOUTS,
+  accounts: MODULES.accounts.layouts ?? FULL_LAYOUTS,
+  todos: MODULES.todos.layouts ?? COMPACT_LAYOUTS,
+  notes: COMPACT_LAYOUTS,
+  servers: COMPACT_LAYOUTS,
 };
 
-export const saveLayoutPreferenceForModule = (module: ModuleKey, layout: LayoutType): void => {
+const readStoredLayout = (key: string): string | null => {
   try {
-    localStorage.setItem(`layout-${module}`, layout);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * 按场景记忆布局（refinements-v0.1.3 R9）：存储 key 统一为 `layout-<scope>`。
+ * 读取顺序 = `layout-<scope>` → 旧全局 `layout` → 调用方 fallback：
+ * - 旧全局 `layout` 只在场景 key 缺失时兜底，兼容老用户；保留不删、不再写入；
+ * - 存量值非法或该场景不支持（如待办 / 服务器出现 table）时回落 fallback，
+ *   避免渲染出该场景没有的视图。
+ */
+export const getSavedLayoutPreferenceForScope = (scope: LayoutScope, fallback: LayoutType): LayoutType => {
+  const allowed = SCOPE_LAYOUTS[scope];
+  const stored = readStoredLayout(`layout-${scope}`);
+  if (stored && isLayoutType(stored) && allowed.includes(stored)) {
+    return stored;
+  }
+  if (!stored) {
+    const legacy = readStoredLayout('layout');
+    if (legacy && isLayoutType(legacy) && allowed.includes(legacy)) {
+      return legacy;
+    }
+  }
+  return fallback;
+};
+
+export const saveLayoutPreferenceForScope = (scope: LayoutScope, layout: LayoutType): void => {
+  try {
+    localStorage.setItem(`layout-${scope}`, layout);
   } catch {
     // Ignore storage errors - failing silently is acceptable for preferences
   }

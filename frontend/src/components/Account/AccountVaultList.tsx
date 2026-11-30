@@ -37,9 +37,9 @@ import { MODULES, type ModuleItemType } from '@/lib/modules.ts';
 import { LayoutType } from '@/lib/types.ts';
 import {
   getSavedLayoutColumnVisibilityPreference,
-  getSavedLayoutPreference,
+  getSavedLayoutPreferenceForScope,
   saveLayoutColumnVisibilityPreference,
-  saveLayoutPreference,
+  saveLayoutPreferenceForScope,
 } from '@/lib/utils.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import { useAccountListState } from '@/hooks/useAccountListState.ts';
@@ -85,7 +85,10 @@ export const AccountVaultList = observer(() => {
   }, [searchParams, sortOptions, defaultSortOption]);
 
   const [globalFilter, setGlobalFilter] = React.useState<string>(searchKeywordParam);
-  const [layout, setLayout] = useState<LayoutType>(getSavedLayoutPreference());
+  // 账号库按自己的 key 记忆视图（refinements-v0.1.3 R9），首次进入默认表格
+  const [layout, setLayout] = useState<LayoutType>(() =>
+    getSavedLayoutPreferenceForScope('accounts', MODULES.accounts.defaultLayout ?? 'table')
+  );
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     getSavedLayoutColumnVisibilityPreference('accounts', layout)
   );
@@ -315,7 +318,7 @@ export const AccountVaultList = observer(() => {
 
   const updateLayout = (newValue: LayoutType) => {
     setLayout(newValue);
-    saveLayoutPreference(newValue);
+    saveLayoutPreferenceForScope('accounts', newValue);
   };
 
   const updateColumnVisibility = (columnId: string, isVisible: boolean) => {

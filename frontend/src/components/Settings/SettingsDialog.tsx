@@ -39,6 +39,20 @@ export const SettingsDialog = observer(() => {
   const navLinks = [
     { id: 'auth', title: '认证', icon: Keyboard, component: <SettingsAuth />, warningMessage: null },
     {
+      id: 'vault',
+      title: '账号库',
+      icon: KeyRound,
+      component: <SettingsVault />,
+      warningMessage: null,
+    },
+    {
+      id: 'network',
+      title: '网络',
+      icon: Globe,
+      component: <SettingsNetwork />,
+      warningMessage: null,
+    },
+    {
       id: 'integrations',
       title: '集成',
       icon: Share2,
@@ -59,20 +73,6 @@ export const SettingsDialog = observer(() => {
       title: '数据备份',
       icon: Database,
       component: <SettingsBackupSection onRestore={setRestoreModule} />,
-      warningMessage: null,
-    },
-    {
-      id: 'vault',
-      title: '账号库',
-      icon: KeyRound,
-      component: <SettingsVault />,
-      warningMessage: null,
-    },
-    {
-      id: 'network',
-      title: '网络',
-      icon: Globe,
-      component: <SettingsNetwork />,
       warningMessage: null,
     },
     {

@@ -16,8 +16,8 @@ import { SERVER_SORTS } from '@/lib/serverFormat.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
- * 列表视图档位（决策 D13）：卡片 / 列表两档，默认卡片。
- * 页面 state 持有，不做 URL 同步、不写 localStorage（视图不跨会话记忆）。
+ * 列表视图档位（refinements-v0.1.3 R9，取代 D13 的「不记忆」）：卡片 / 列表两档，默认卡片。
+ * 视图由页面 state 持有并写入 localStorage `layout-servers`，刷新后保持上次选择；不写 URL。
  */
 export type ServerListViewType = 'cards' | 'list';
 

@@ -26,9 +26,9 @@ import { MODULE_COLUMNS, MODULE_COLUMN_ORDER } from '@/components/Table/Fields/m
 import Loading from '@/layouts/Loading.tsx';
 import {
   getSavedLayoutColumnVisibilityPreference,
-  getSavedLayoutPreference,
+  getSavedLayoutPreferenceForScope,
   saveLayoutColumnVisibilityPreference,
-  saveLayoutPreference,
+  saveLayoutPreferenceForScope,
 } from '@/lib/utils.ts';
 import { TableLayout } from '../components/Table/Layouts/TableLayout.tsx';
 import { FieldToggler } from '../components/Table/Controls/FieldToggler.tsx';
@@ -120,7 +120,10 @@ const Table = observer(() => {
     },
   ];
   const [rowSelection, setRowSelection] = React.useState({});
-  const [layout, setLayout] = useState<LayoutType>(getSavedLayoutPreference());
+  // 布局按模块记忆（refinements-v0.1.3 R9）：书签 / Skill 默认卡片，账号库默认表格
+  const [layout, setLayout] = useState<LayoutType>(() =>
+    getSavedLayoutPreferenceForScope(module, MODULES[module].defaultLayout ?? 'list')
+  );
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     getSavedLayoutColumnVisibilityPreference(module, layout)
   );
@@ -262,6 +265,11 @@ const Table = observer(() => {
     setColumnVisibility(getSavedLayoutColumnVisibilityPreference(module, layout));
   }, [module, layout]);
 
+  // 模块切换时按目标模块的布局偏好恢复视图（R9），避免沿用上一个模块的布局
+  useEffect(() => {
+    setLayout(getSavedLayoutPreferenceForScope(module, MODULES[module].defaultLayout ?? 'list'));
+  }, [module]);
+
   const globalFilterFn = React.useCallback<FilterFn<ModuleItemType>>(
     (row, _columnId, filterValue) => {
       const keyword = String(filterValue ?? '')
@@ -366,7 +374,7 @@ const Table = observer(() => {
 
   const updateLayout = (newValue: LayoutType) => {
     setLayout(newValue);
-    saveLayoutPreference(newValue);
+    saveLayoutPreferenceForScope(module, newValue);
   };
 
   const updateColumnVisibility = (columnId: string, isVisible: boolean) => {

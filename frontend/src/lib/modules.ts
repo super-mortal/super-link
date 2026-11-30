@@ -51,9 +51,9 @@ export type ModuleConfigType = {
   readonly sorts: readonly ModuleSortType[];
   readonly defaultSort: string;
   readonly routes: ModuleRoutesType;
-  /** 模块支持的布局；缺省为三种布局全支持（书签 / Skill / 账号库保持现状） */
+  /** 模块支持的布局；缺省为三种布局全支持（书签 / Skill / 账号库） */
   readonly layouts?: readonly LayoutType[];
-  /** 首次进入该模块的布局（仅消费方显式读取时使用） */
+  /** 首次进入该模块的布局（无本地偏好时的回落值，refinements-v0.1.3 R9） */
   readonly defaultLayout?: LayoutType;
 };
 
@@ -126,6 +126,8 @@ const BOOKMARKS_MODULE = {
     create: '/create-item',
     detail: null,
   },
+  // 书签首次进入默认卡片（refinements-v0.1.3 R2）
+  defaultLayout: 'cards',
 } as const satisfies ModuleConfigType;
 
 const SKILLS_MODULE = {
@@ -158,6 +160,8 @@ const SKILLS_MODULE = {
     create: null,
     detail: (id: number) => `/skills/${id}`,
   },
+  // Skill 首次进入默认卡片（refinements-v0.1.3 R10）
+  defaultLayout: 'cards',
 } as const satisfies ModuleConfigType;
 
 /**
@@ -198,6 +202,8 @@ const ACCOUNTS_MODULE = {
     create: null,
     detail: (id: number) => `/accounts/${id}`,
   },
+  // 账号库首次进入默认表格（refinements-v0.1.3 R9）
+  defaultLayout: 'table',
 } as const satisfies ModuleConfigType;
 
 /**

@@ -52,7 +52,9 @@ export const SidebarFilterRow = ({
   const hasAction = action != null;
 
   return (
-    <SidebarMenuItem>
+    // group/row 放在整行（li）而不是行按钮上：三点按钮在按钮之外，鼠标移到三点或
+    // 展开菜单时行按钮会失去 hover，计数就会复现并与三点重叠（refinements-v0.1.3 R1）
+    <SidebarMenuItem className="group/row">
       <button
         type="button"
         onClick={onClick}
@@ -70,7 +72,8 @@ export const SidebarFilterRow = ({
           <span
             className={cn(
               SIDEBAR_ROW_COUNT_CLASS,
-              hasAction && 'group-hover/row:invisible',
+              // 整行 hover、三点自身 hover、菜单展开（触发器 data-state=open）期间都隐藏计数
+              hasAction && 'group-hover/row:invisible group-has-[[data-state=open]]/row:invisible',
               isActive && 'text-primary'
             )}
           >

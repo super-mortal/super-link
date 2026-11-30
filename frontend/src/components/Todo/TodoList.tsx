@@ -12,7 +12,7 @@ import { MODULES } from '@/lib/modules.ts';
 import { getTodoDayLabel, sortTodosByDoneAt, type TodoDayLabel } from '@/lib/todoFormat.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import { LayoutType, TodoType } from '@/lib/types.ts';
-import { getSavedLayoutPreferenceForModule, saveLayoutPreferenceForModule } from '@/lib/utils.ts';
+import { getSavedLayoutPreferenceForScope, saveLayoutPreferenceForScope } from '@/lib/utils.ts';
 
 /** 列表布局的分段顺序（PRD §5.3 / T8）：固定「今天 → 昨天 → 更早」，空段不渲染 */
 const DAY_ORDER: TodoDayLabel[] = ['今天', '昨天', '更早'];
@@ -58,9 +58,9 @@ export const TodoList = observer(() => {
 
   /** 首屏加载态：进入待办模块时拉一次全量列表（首版不分页，PRD §8） */
   const [initialLoaded, setInitialLoaded] = useState(false);
-  /** 布局按模块记忆（task4 的 layout-todos），首次进入用模块默认卡片（T3） */
+  /** 布局按场景记忆（refinements-v0.1.3 R9）：layout-todos，首次进入用模块默认卡片 */
   const [layout, setLayout] = useState<LayoutType>(() =>
-    getSavedLayoutPreferenceForModule('todos', MODULES.todos.defaultLayout ?? 'cards')
+    getSavedLayoutPreferenceForScope('todos', MODULES.todos.defaultLayout ?? 'cards')
   );
   /** 搜索态（工具栏输入即回调）：仅用于立即隐藏快速录入，避免等 URL 去抖；结果过滤取 URL 关键词 */
   const [searching, setSearching] = useState(false);
@@ -85,7 +85,7 @@ export const TodoList = observer(() => {
 
   const updateLayout = (next: LayoutType) => {
     setLayout(next);
-    saveLayoutPreferenceForModule('todos', next);
+    saveLayoutPreferenceForScope('todos', next);
   };
 
   /** 未完成数据源：只用 store.todos 派生，不在前端另存副本（完成后行随 store 自动离开） */

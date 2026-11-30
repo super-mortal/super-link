@@ -89,6 +89,39 @@ export const saveLayoutPreferenceForScope = (scope: LayoutScope, layout: LayoutT
   }
 };
 
+/**
+ * 「上次停留的板块」（refinements-v0.1.3 R16）：四个模块 key + 服务器独立路由。
+ * 账号库本身是模块 key，但走独立路由 /accounts；服务器不进模块注册表，单独记 `servers`。
+ */
+export type ActiveModuleScope = ModuleKey | 'servers';
+
+const ACTIVE_MODULE_KEY = 'active-module';
+
+/** 值白名单：localStorage 里的脏数据 / 旧版本残留一律视为无记录，回落默认书签 */
+const ACTIVE_MODULE_SCOPES: readonly ActiveModuleScope[] = ['bookmarks', 'todos', 'skills', 'accounts', 'servers'];
+
+const isActiveModuleScope = (value: string): value is ActiveModuleScope =>
+  (ACTIVE_MODULE_SCOPES as readonly string[]).includes(value);
+
+/** 读取上次停留的板块；无记录 / 非法值返回 null，隐私模式等存储异常同样静默返回 null */
+export const readActiveModule = (): ActiveModuleScope | null => {
+  try {
+    const stored = localStorage.getItem(ACTIVE_MODULE_KEY);
+    return stored !== null && isActiveModuleScope(stored) ? stored : null;
+  } catch {
+    return null;
+  }
+};
+
+/** 记录上次停留的板块；隐私模式 / 禁用 localStorage 时静默失败，不影响正常导航 */
+export const writeActiveModule = (scope: ActiveModuleScope): void => {
+  try {
+    localStorage.setItem(ACTIVE_MODULE_KEY, scope);
+  } catch {
+    // Ignore storage errors - failing silently is acceptable for preferences
+  }
+};
+
 export const getSavedLayoutColumnVisibilityPreference = (module: ModuleKey, layout: LayoutType): VisibilityState => {
   const defaultPref = {
     updated_at: false,

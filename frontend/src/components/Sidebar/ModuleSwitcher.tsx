@@ -15,6 +15,7 @@ import { StoreContext, VaultStoreContext } from '@/store/storeContext.ts';
 import { useItemListState } from '@/hooks/useItemListState.ts';
 import { MODULES, MODULE_KEYS } from '@/lib/modules.ts';
 import { ModuleKey } from '@/lib/types.ts';
+import { writeActiveModule } from '@/lib/utils.ts';
 
 const MODULE_ICONS: Record<ModuleKey, React.ComponentType<{ className?: string }>> = {
   bookmarks: Bookmark,
@@ -51,6 +52,8 @@ export const ModuleSwitcher = observer(() => {
     // 账号库需要解锁、且是独立路由：点它跳 /accounts，不走 store.module
     // （ModuleList 的表格与三种布局暂不支持 accounts，后续任务接入）
     if (key === 'accounts') {
+      // 独立路由同样计入「上次停留的板块」（refinements-v0.1.3 R16）
+      writeActiveModule('accounts');
       navigate('/accounts');
       return;
     }
@@ -110,6 +113,8 @@ export const ModuleSwitcher = observer(() => {
             <SidebarMenuButton
               tooltip="服务器"
               onClick={() => {
+                // 服务器是独立路由，点击入口同样记录「上次停留的板块」（refinements-v0.1.3 R16）
+                writeActiveModule('servers');
                 navigate('/servers');
                 if (isMobile) {
                   toggleSidebar();

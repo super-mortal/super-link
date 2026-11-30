@@ -92,6 +92,7 @@ composer install --no-dev --optimize-autoloader   # 运行时依赖：guzzlehttp
   若本机无法解析该主机名，需要在 hosts 中指向本机，或临时把代理目标改为 `127.0.0.1`。
 - 主题默认 `system`，localStorage key 为 `faved-ui-theme`（历史命名，勿随意改）。
 - 布局偏好：`layout-<scope>`（refinements-v0.1.3 R9，scope = `bookmarks` / `skills` / `accounts` / `todos` / `notes` / `servers`，统一经 `lib/utils.ts` 的 `getSavedLayoutPreferenceForScope` / `saveLayoutPreferenceForScope` 读写；读取顺序为场景 key → 旧全局 `layout` → 各场景默认值——书签 / Skill / 待办 / 记事 / 服务器默认卡片，账号库默认表格；旧全局 `layout` 保留不删、不再写入）、`column-visibility-<module>-<layout>`、`app:preferences`。
+- 上次停留的板块（refinements-v0.1.3 R16）：localStorage key `active-module`，值白名单 `bookmarks` / `todos` / `skills` / `accounts` / `servers`，经 `lib/utils.ts` 的 `readActiveModule` / `writeActiveModule` 读写（均 try/catch，隐私模式 / 禁用 localStorage 时静默失败）。写入点：模块切换在 `mainStore.setModule`；账号库 / 服务器是独立路由，在 `ModuleSwitcher` 的点击入口写 `accounts` / `servers`。恢复逻辑在 `layouts/Dashboard.tsx`：**仅落地路径为 `/`** 时按记录恢复（模块 key 走 `store.setModule`，`accounts` / `servers` 以 `replace` 跳独立路由），恢复前用 `LIST_URL_PARAMS_RESET` 清空 `page` / `search` / `sort` / `order` / `tag`；详情页等非 `/` 路径不恢复、无记录 / 非法值回落书签，模块级 `restoredOnce` 保证每次页面加载只执行一次。
 - 侧栏拖拽布局由 `react-resizable-panels` 持久化，`useDefaultLayout({ id: 'dashboard-layout' })`。
 
 ## 架构要点

@@ -52,7 +52,7 @@ import {
 } from '@/lib/types.ts';
 import { DEFAULT_MODULE } from '@/lib/modules.ts';
 import { SERVER_STATUS_ORDER } from '@/lib/serverFormat.ts';
-import { getCookie } from '@/lib/utils.ts';
+import { getCookie, writeActiveModule } from '@/lib/utils.ts';
 import { preferencesStore } from './preferencesStore.ts';
 
 /**
@@ -291,6 +291,8 @@ class MainStore {
   };
   setModule = (key: ModuleKey) => {
     this.module = key;
+    // 记住上次停留的板块（refinements-v0.1.3 R16），刷新时由 Dashboard 首帧恢复
+    writeActiveModule(key);
     // 模块切换后旧的标签筛选与批量选择都不再适用
     this.tagFilter = null;
     // 侧栏待办概览的「未完成 / 已完成」筛选只在待办模块内有效，切换即回到默认视图

@@ -9,9 +9,54 @@ import { ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { useDefaultLayout, usePanelCallbackRef, type Layout } from 'react-resizable-panels';
 import { useIsMobile } from '@/hooks/use-mobile.ts';
 import { SidebarPanelContext } from '@/contexts/SidebarPanelContext.ts';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { readActiveModule } from '@/lib/utils.ts';
+import { LIST_URL_PARAMS_RESET, useUrlState } from '@/hooks/useUrlState.ts';
+
+/**
+ * 首帧恢复上次停留的板块（refinements-v0.1.3 R16）。
+ * 用模块级标记而不是 useRef：Dashboard 目前仍由各页面自行包裹，跨路由会重新挂载，
+ * useRef 会随之重置；模块级标记才能保证「每次页面加载只恢复一次」。
+ */
+let restoredOnce = false;
 
 export const Dashboard = observer(({ children }: { children: React.ReactNode }) => {
   const store = useContext(StoreContext);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { searchParams, setUrlState } = useUrlState();
+
+  React.useEffect(() => {
+    // 只恢复一次，避免路由切换 / StrictMode 双执行时重复跳转
+    if (restoredOnce) {
+      return;
+    }
+    restoredOnce = true;
+
+    // 只从列表页（/）恢复：详情页与全屏页是用户打开的深链接，刷新时不能被强制跳走
+    if (location.pathname !== '/') {
+      return;
+    }
+
+    const active = readActiveModule();
+    if (active === null) {
+      // 无记录 / 非法值：保持默认书签（现有默认行为）
+      return;
+    }
+
+    // 独立路由直接跳转，切换路径后 URL 里的列表参数自然丢弃
+    if (active === 'accounts' || active === 'servers') {
+      navigate(`/${active}`, { replace: true });
+      return;
+    }
+
+    // 恢复前先清掉旧模块的列表参数（与 R11 同口径），避免刷新时把 page / search / sort 带进恢复后的板块
+    if (['page', 'search', 'sort', 'order', 'tag'].some((key) => searchParams.has(key))) {
+      setUrlState(LIST_URL_PARAMS_RESET, { replace: true });
+    }
+    store.setModule(active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const isMobile = useIsMobile();
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({

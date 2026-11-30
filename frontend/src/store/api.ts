@@ -88,6 +88,18 @@ export const API_ENDPOINTS = {
     /** POST /api/todos/clear-done：无入参，返回 { deleted } */
     clearDone: `${API_BASE}/todos/clear-done`,
   },
+  /**
+   * 记事（refinements-v0.1.3 R8）：GET 返回 data() 裸数组，写操作走 success 包裹；
+   * 与待办同口径——Router 无路径参数，删除走 POST + 子路径，id 走请求体。
+   */
+  notes: {
+    list: `${API_BASE}/notes`,
+    create: `${API_BASE}/notes`,
+    /** PATCH /api/notes：{ id, title?, content? }，部分更新 */
+    update: `${API_BASE}/notes`,
+    /** POST /api/notes/delete：body { id } */
+    delete: `${API_BASE}/notes/delete`,
+  },
   setup: {
     setup: `${API_BASE}/setup/database`,
   },

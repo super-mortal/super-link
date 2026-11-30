@@ -146,6 +146,25 @@ export type TodoType = {
 };
 
 /* ---------------------------------------------------------------------------
+ * 记事（refinements-v0.1.3 R8）
+ * 记事是待办模块内的第二个页签（内部模块 key 仍为 todos），不是新侧栏模块。
+ * 与后端 Utils\NotePayload::formatNote() 白名单出参一一对应：
+ * created_at / updated_at 是服务端生成的 'Y-m-d H:i:s' 字符串（展示截前 16 位）；
+ * title 为空时后端已用内容首行派生，前端只做兜底展示。
+ * ------------------------------------------------------------------------- */
+
+/** 待办模块页签：待办（todos）/ 随手记（notes），存 mainStore.todoPane，切换不写 URL */
+export type TodoPaneType = 'todos' | 'notes';
+
+export type NoteType = {
+  id: number;
+  title: string;
+  content: string;
+  created_at: string;
+  updated_at: string | null;
+};
+
+/* ---------------------------------------------------------------------------
  * 账号库（PRD docs/prd/account-vault.md §6 / §8）
  * 说明：所有密文字段以 Base64 字符串在前后端间传输，落库为 BLOB；
  * 前端解密后仅驻留内存，绝不写入 localStorage / sessionStorage / MobX observable。

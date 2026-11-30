@@ -207,13 +207,16 @@ const ACCOUNTS_MODULE = {
 } as const satisfies ModuleConfigType;
 
 /**
- * 待办（PRD docs/prd/todo.md §5.1 / §6.3 / T3）：只有列表 + 卡片两种布局、默认卡片，
- * 没有字段列 / 标签 / 详情页；内容渲染走独立外壳，这里供侧栏、工具栏与布局偏好消费。
+ * 记事（PRD docs/prd/todo.md §5.1 / §6.3 / T3；refinements-v0.1.3 R8）：
+ * 内部模块 key 仍为 `todos`，侧栏显示名统一为「记事」——模块内部分「待办 / 随手记」两个页签，
+ * 页签状态存 store.todoPane（见 components/Todo/TodoList.tsx 外壳）。
+ * 只有列表 + 卡片两种布局、默认卡片，没有字段列 / 标签 / 详情页；
+ * 内容渲染走独立外壳，这里供侧栏、工具栏与布局偏好消费。
  */
 const TODOS_MODULE = {
   key: 'todos',
-  label: '待办',
-  noun: '待办',
+  label: '记事',
+  noun: '记事',
   pagination: { count: '待办', size: '条' },
   sectionLabel: '概览',
   dateLabel: '创建时间',

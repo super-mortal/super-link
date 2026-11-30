@@ -161,8 +161,11 @@ export const AppSidebar = observer(({ ...props }: AppSidebarProps) => {
         ) : isServersRoute ? (
           <NavServerGroups />
         ) : store.module === 'todos' ? (
-          // 待办是普通模块：侧栏第二区换成概览筛选（未完成 / 已完成），仍留在 / 路由
-          <TodoOverview />
+          // 记事是普通模块：侧栏第二区换成概览筛选（未完成 / 已完成），仍留在 / 路由；
+          // 切到「随手记」页签后第二区留空（R8：记事不参与侧栏筛选）
+          store.todoPane === 'notes' ? null : (
+            <TodoOverview />
+          )
         ) : (
           <NavTags itemIDsByTagID={itemIDsByTagID} />
         )}

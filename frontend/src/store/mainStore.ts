@@ -19,6 +19,7 @@ import {
   ModuleKey,
   NetworkSettingsType,
   NetworkTestResultType,
+  NoteType,
   ServerCreateResultType,
   ServerDetailType,
   ServerGroupCountsType,
@@ -39,6 +40,7 @@ import {
   TagFilterType,
   TagsObjectType,
   TagType,
+  TodoPaneType,
   TodoType,
   UpdatePasswordType,
   UpdateUsernameType,
@@ -128,6 +130,22 @@ class MainStore {
   todosLoading = false;
   /** 侧栏第二区筛选：null 默认（未完成 + 已完成），open / done 只可看单一集合 */
   todoFilter: 'open' | 'done' | null = null;
+  /**
+   * 记事页签（refinements-v0.1.3 R8）：待办模块内的「待办 / 随手记」切换。
+   * 放 store 而不是组件 state，是因为侧栏要据此隐藏「概览」分区；
+   * 页签切换保持 todoFilter，只有 setModule 才一起重置（定死口径）。
+   */
+  todoPane: TodoPaneType = 'todos';
+
+  /* ----------------------------- 记事（refinements-v0.1.3 R8，模块隔离） ----------------------------- */
+  /**
+   * 记事列表：独立集合，与待办 / 书签 / Skill / 账号库完全隔离。
+   * 后端全量返回（created_at DESC），搜索与视图切换都在前端做。
+   */
+  notes: NoteType[] = [];
+  notesLoading = false;
+  /** 是否已完成一次成功拉取：task16 缓存加载态使用，避免切页签重复闪骨架 */
+  notesLoaded = false;
 
   /* ----------------------------- 账号库（PRD §5.1.1 模块隔离） ----------------------------- */
   /**
@@ -250,6 +268,8 @@ class MainStore {
     this.tagFilter = null;
     // 侧栏待办概览的「未完成 / 已完成」筛选只在待办模块内有效，切换即回到默认视图
     this.todoFilter = null;
+    // 页签同理：离开记事模块后重新进入默认落在「待办」页签
+    this.todoPane = 'todos';
   };
 
   get itemListFilters() {
@@ -791,6 +811,98 @@ class MainStore {
 
     if (response === null) {
       this.todos = previous;
+      return false;
+    }
+
+    return true;
+  };
+
+  /* ----------------------------- 记事数据（refinements-v0.1.3 R8） ----------------------------- */
+
+  /**
+   * 记事列表（GET /api/notes）：data() 裸数组，按 created_at DESC 全量返回。
+   * 口径同 fetchTodos：失败时保留上一次的数据，只由 runRequest 弹错误 toast。
+   */
+  fetchNotes = async (): Promise<NoteType[] | null> => {
+    this.notesLoading = true;
+
+    try {
+      const data = await this.runRequest(API_ENDPOINTS.notes.list, 'GET', {}, '获取随手记失败');
+
+      if (data === null) {
+        return null;
+      }
+
+      const notes = (Array.isArray(data) ? data : []) as NoteType[];
+      this.notes = notes;
+      this.notesLoaded = true;
+
+      return notes;
+    } finally {
+      this.notesLoading = false;
+    }
+  };
+
+  /**
+   * 新增随手记（POST /api/notes）：服务端返回完整行（含 created_at / 派生标题），
+   * 直接 unshift 到顶部即可与「最新在上」一致，不整表重拉。
+   * title 为空时后端按内容首行派生，这里原样传空串，不在前端另算一份。
+   */
+  createNote = async (title: string, content: string): Promise<NoteType | null> => {
+    const response = await this.runRequest(API_ENDPOINTS.notes.create, 'POST', { title, content }, '保存随手记失败');
+
+    if (response === null) {
+      return null;
+    }
+
+    const note = (response?.data?.note ?? null) as NoteType | null;
+    if (note === null) {
+      return null;
+    }
+
+    this.notes = [note, ...this.notes];
+
+    return note;
+  };
+
+  /**
+   * 编辑随手记（PATCH /api/notes，{ id, title, content }）。
+   * 乐观更新 + 失败回滚：先就地替换，失败还原上一次数组；
+   * 成功后用服务端返回的行替换，确保 updated_at / 派生标题以服务端为准。
+   */
+  updateNote = async (id: number, title: string, content: string): Promise<boolean> => {
+    const previous = this.notes;
+    this.notes = this.notes.map((note) => (note.id === id ? { ...note, title, content } : note));
+
+    const response = await this.runRequest(
+      API_ENDPOINTS.notes.update,
+      'PATCH',
+      { id, title, content },
+      '更新随手记失败'
+    );
+
+    if (response === null) {
+      this.notes = previous;
+      return false;
+    }
+
+    const note = (response?.data?.note ?? null) as NoteType | null;
+    if (note !== null) {
+      this.notes = this.notes.map((item) => (item.id === note.id ? note : item));
+    }
+
+    return true;
+  };
+
+  /** 删除随手记（POST /api/notes/delete，id 走请求体）：先本地移除，失败回滚 */
+  deleteNote = async (id: number): Promise<boolean> => {
+    const previous = this.notes;
+    this.notes = this.notes.filter((note) => note.id !== id);
+
+    const response = await this.runRequest(API_ENDPOINTS.notes.delete, 'POST', { id }, '删除随手记失败');
+
+    if (response === null) {
+      this.notes = previous;
       return false;
     }
 

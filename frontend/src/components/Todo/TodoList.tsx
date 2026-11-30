@@ -7,11 +7,12 @@ import { TodoQuickAdd } from '@/components/Todo/TodoQuickAdd.tsx';
 import { TodoRow } from '@/components/Todo/TodoRow.tsx';
 import { TodoCard } from '@/components/Todo/TodoCard.tsx';
 import { TodoDoneSection } from '@/components/Todo/TodoDoneSection.tsx';
+import { NotesPanel } from '@/components/Notes/NotesPanel.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { MODULES } from '@/lib/modules.ts';
 import { sortTodosByDoneAt } from '@/lib/todoFormat.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
-import { LayoutType, TodoType } from '@/lib/types.ts';
+import { LayoutType, TodoPaneType, TodoType } from '@/lib/types.ts';
 import { getSavedLayoutPreferenceForScope, saveLayoutPreferenceForScope } from '@/lib/utils.ts';
 
 /** 空态矩阵（PRD §5.8）：搜索无结果只出文案，其余带一枚示意图标 */
@@ -37,18 +38,21 @@ const TodoEmptyState = ({ variant, keyword = '' }: { variant: TodoEmptyVariant; 
 };
 
 /**
- * 待办列表外壳（PRD docs/prd/todo.md §5.1 / §5.7 / §5.8 / §6.3；
- * 日期分段已按 refinements-v0.1.3 R5 取消，未完成区只剩一段）。
+ * 记事外壳（PRD docs/prd/todo.md §5.1 / §5.7 / §5.8 / §6.3；refinements-v0.1.3 R8）。
+ *
+ * 内部模块 key 仍为 `todos`、侧栏显示名「记事」：顶部页签切换「待办 / 随手记」，
+ * 页签状态存 store.todoPane（侧栏据此隐藏「概览」分区），页签切换不写 URL、
+ * 并保持 todoFilter（只有 store.setModule 会同时重置两者）。
+ * 日期分段已按 refinements-v0.1.3 R5 取消，待办未完成区只剩一段。
  *
  * 参照账号库 `AccountVaultList` 的独立外壳模式：不走 `ModuleList` 的通用三布局，
- * 但仍是普通模块（路由 `/`），由 `ModuleList` 分发后挂在 Dashboard 内——
- * Dashboard 外壳由上层统一包裹，这里不再重复套壳。
- *
- * 渲染分四支（与原型 todoContentHtml 一致）：
+ * 但仍是普通模块（路由 `/`），Dashboard 外壳由上层统一包裹，这里不再重复套壳。
+ * 待办渲染分四支（与原型 todoContentHtml 一致）：
  * 1. 搜索：在当前筛选范围内过滤，结果平铺（不折叠已完成），已完成项保留划线样式；
  * 2. 筛选「已完成」：只渲染已完成，无快速输入、无折叠区；
  * 3. 筛选「未完成」：只渲染未完成，无已完成折叠区；
  * 4. 默认：快速输入 + 未完成单段（列表 / 卡片）+ 底部已完成折叠区。
+ * 随手记页签整体交给 NotesPanel（数据、搜索、空态都在它内部）。
  */
 export const TodoList = observer(() => {
   const store = useContext(StoreContext);
@@ -59,6 +63,10 @@ export const TodoList = observer(() => {
   /** 布局按场景记忆（refinements-v0.1.3 R9）：layout-todos，首次进入用模块默认卡片 */
   const [layout, setLayout] = useState<LayoutType>(() =>
     getSavedLayoutPreferenceForScope('todos', MODULES.todos.defaultLayout ?? 'cards')
+  );
+  /** 记事视图偏好独立记忆（layout-notes），默认卡片 */
+  const [notesLayout, setNotesLayout] = useState<LayoutType>(() =>
+    getSavedLayoutPreferenceForScope('notes', MODULES.todos.defaultLayout ?? 'cards')
   );
   /** 搜索态（工具栏输入即回调）：仅用于立即隐藏快速录入，避免等 URL 去抖；结果过滤取 URL 关键词 */
   const [searching, setSearching] = useState(false);
@@ -81,9 +89,21 @@ export const TodoList = observer(() => {
     };
   }, [store]);
 
+  /** 视图切换按页签各自记忆：待办 layout-todos / 记事 layout-notes */
   const updateLayout = (next: LayoutType) => {
+    if (store.todoPane === 'notes') {
+      setNotesLayout(next);
+      saveLayoutPreferenceForScope('notes', next);
+      return;
+    }
+
     setLayout(next);
     saveLayoutPreferenceForScope('todos', next);
+  };
+
+  /** 页签切换只改页签，保持 todoFilter（侧栏筛选不丢失）；URL 搜索两个页签共用 */
+  const handlePaneChange = (pane: TodoPaneType) => {
+    store.todoPane = pane;
   };
 
   /** 未完成数据源：只用 store.todos 派生，不在前端另存副本（完成后行随 store 自动离开）；
@@ -193,29 +213,38 @@ export const TodoList = observer(() => {
     );
   }
 
+  const pane = store.todoPane;
+  const activeLayout = pane === 'notes' ? notesLayout : layout;
+
   return (
     <div className="flex h-full flex-col">
       <TodoToolbar
-        layout={layout}
+        pane={pane}
+        onPaneChange={handlePaneChange}
+        layout={activeLayout}
         onLayoutChange={updateLayout}
         onSearchChange={(value) => setSearching(value.trim().length > 0)}
       />
 
-      <div className="no-scrollbar h-full min-h-0 flex-1 overflow-x-clip overflow-y-auto">
-        {/* 内容区最大宽度约 56rem 居中（PRD §5.9）；移动端收紧 padding 与间距 */}
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-1.5 px-3 py-3 sm:gap-2 sm:px-4 sm:py-4">
-          {initialLoaded ? (
-            content
-          ) : (
-            <>
-              <Skeleton className="h-12 w-full rounded-lg" />
-              {Array.from({ length: 5 }).map((_, index) => (
-                <Skeleton key={index} className="h-12 w-full" />
-              ))}
-            </>
-          )}
+      {pane === 'notes' ? (
+        <NotesPanel layout={notesLayout} />
+      ) : (
+        <div className="no-scrollbar h-full min-h-0 flex-1 overflow-x-clip overflow-y-auto">
+          {/* 内容区最大宽度约 56rem 居中（PRD §5.9）；移动端收紧 padding 与间距 */}
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-1.5 px-3 py-3 sm:gap-2 sm:px-4 sm:py-4">
+            {initialLoaded ? (
+              content
+            ) : (
+              <>
+                <Skeleton className="h-12 w-full rounded-lg" />
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <Skeleton key={index} className="h-12 w-full" />
+                ))}
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 });

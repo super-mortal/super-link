@@ -10,6 +10,8 @@ class GitHelper
 	const CLONE_TIMEOUT_SECONDS = 60;
 	const FETCH_TIMEOUT_SECONDS = 20;
 	const PULL_TIMEOUT_SECONDS = 20;
+	// R15：「测试连接」探测超时（只列远端 refs，不下载工作区）
+	const PROBE_TIMEOUT_SECONDS = 12;
 	// O-5：auto 档位下直连尝试用较短超时，失败后再走代理（沿用上面的完整超时），
 	// 避免用户等待「60 秒 + 60 秒」
 	const DIRECT_TIMEOUT_SECONDS = 10;
@@ -77,6 +79,93 @@ class GitHelper
 			self::PULL_TIMEOUT_SECONDS,
 			'reset'
 		);
+	}
+
+	/**
+	 * 「测试连接」探测（refinements-v0.1.3 R15）：git ls-remote --heads <repo>
+	 *
+	 * 只列出远端 refs、不下载工作区，与 clone / fetch 共用 withTransportOptions，
+	 * 因此加速前缀（insteadOf）与出站代理（http.proxy / https.proxy）的叠加语义
+	 * 完全一致——探测通过即代表同一路径的真实 clone 可用。ls-remote 不创建任何
+	 * 本地目录或缓存。
+	 *
+	 * 失败不抛异常：测试结果本身就要展示「可用 / 不可用 / 超时」，由调用方组装响应；
+	 * 错误已翻译为可读文案，不返回 git 原始长输出。
+	 *
+	 * @param string $repository_url 固定探测仓库（调用方保证不是任意用户输入）
+	 * @return array{reachable: bool, exit_code: int, elapsed_ms: int, error: ?string}
+	 */
+	public function probeLsRemote(
+		string $repository_url,
+		string $prefix,
+		?string $outbound_proxy,
+		int $timeout_seconds = self::PROBE_TIMEOUT_SECONDS
+	): array
+	{
+		// `--` 终止选项解析，仓库地址作为位置参数传入（参数仍逐个 escapeshellarg）
+		$args = $this->withTransportOptions(['git', 'ls-remote', '--heads', '--', $repository_url], $prefix, $outbound_proxy);
+
+		$started_at = microtime(true);
+		$result = $this->execute($args, $timeout_seconds);
+		$elapsed_ms = (int)round((microtime(true) - $started_at) * 1000);
+
+		if ($result['exit_code'] === self::TIMEOUT_EXIT_CODE || $result['exit_code'] === self::KILLED_BY_KILL_EXIT_CODE) {
+			return [
+				'reachable' => false,
+				'exit_code' => $result['exit_code'],
+				'elapsed_ms' => $elapsed_ms,
+				'error' => sprintf('超时（%d 秒）', $timeout_seconds),
+			];
+		}
+
+		if ($result['exit_code'] !== 0) {
+			return [
+				'reachable' => false,
+				'exit_code' => $result['exit_code'],
+				'elapsed_ms' => $elapsed_ms,
+				'error' => $this->describeProbeFailure($result['output']),
+			];
+		}
+
+		return [
+			'reachable' => true,
+			'exit_code' => 0,
+			'elapsed_ms' => $elapsed_ms,
+			'error' => null,
+		];
+	}
+
+	/**
+	 * 把探测失败输出翻译成用户可读的短原因（R15：不返回 git 原始长输出）
+	 */
+	private function describeProbeFailure(string $output): string
+	{
+		$needle = strtolower($output);
+
+		if (str_contains($needle, 'could not resolve host')
+			|| str_contains($needle, 'temporary failure in name resolution')
+			|| str_contains($needle, 'name or service not known')) {
+			return 'DNS 解析失败';
+		}
+		if (str_contains($needle, 'ssl certificate problem') || str_contains($needle, 'certificate verify failed')) {
+			return 'TLS 证书校验失败';
+		}
+		if (str_contains($needle, 'connection timed out') || str_contains($needle, 'timed out')) {
+			return '连接超时';
+		}
+		if (str_contains($needle, 'connection refused')
+			|| str_contains($needle, 'failed to connect')
+			|| str_contains($needle, 'network is unreachable')
+			|| str_contains($needle, 'proxy')) {
+			return '无法连接到 GitHub（直连或代理不可用）';
+		}
+		if (str_contains($needle, 'repository not found')
+			|| str_contains($needle, 'authentication failed')
+			|| str_contains($needle, 'could not read username')) {
+			return '仓库不存在或没有公开访问权限';
+		}
+
+		return '探测失败，请检查网络或代理设置';
 	}
 
 	/**
@@ -178,19 +267,9 @@ class GitHelper
 	 */
 	private function run(array $args, int $timeout_seconds, string $operation): string
 	{
-		// GIT_TERMINAL_PROMPT=0 keeps a missing credential from blocking on stdin
-		// until the timeout fires; `timeout` is the only watchdog available here.
-		$command = sprintf(
-			'GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true timeout -k 5 %d %s 2>&1',
-			$timeout_seconds,
-			implode(' ', array_map('escapeshellarg', $args))
-		);
-
-		$output = [];
-		$exit_code = 0;
-		exec($command, $output, $exit_code);
-
-		$output_text = trim(implode("\n", $output));
+		$result = $this->execute($args, $timeout_seconds);
+		$output_text = $result['output'];
+		$exit_code = $result['exit_code'];
 
 		if ($exit_code === self::TIMEOUT_EXIT_CODE || $exit_code === self::KILLED_BY_KILL_EXIT_CODE) {
 			// O-5 错误信息改造：超时不再只报「超时」，补充可操作建议
@@ -212,6 +291,34 @@ class GitHelper
 		}
 
 		return $output_text;
+	}
+
+	/**
+	 * 执行 git 命令并返回退出码与合并输出（不抛异常）
+	 *
+	 * GIT_TERMINAL_PROMPT=0 防止缺少凭据时阻塞在 stdin 直到超时；
+	 * 参数逐个 escapeshellarg，调用方可安全传入仓库地址。
+	 *
+	 * @return array{exit_code: int, output: string}
+	 */
+	private function execute(array $args, int $timeout_seconds): array
+	{
+		// GIT_TERMINAL_PROMPT=0 keeps a missing credential from blocking on stdin
+		// until the timeout fires; `timeout` is the only watchdog available here.
+		$command = sprintf(
+			'GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/true timeout -k 5 %d %s 2>&1',
+			$timeout_seconds,
+			implode(' ', array_map('escapeshellarg', $args))
+		);
+
+		$output = [];
+		$exit_code = 0;
+		exec($command, $output, $exit_code);
+
+		return [
+			'exit_code' => $exit_code,
+			'output' => trim(implode("\n", $output)),
+		];
 	}
 
 	/**

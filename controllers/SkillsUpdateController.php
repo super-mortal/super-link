@@ -38,16 +38,37 @@ class SkillsUpdateController implements ControllerInterface
 		}
 
 		$skills = [];
+		$updated_count = 0;
+		$already_latest_count = 0;
 
 		foreach ($rows as $row) {
-			$skills[] = $installer->updateFromGithub($row);
+			// R14：updateFromGithub 返回 { skill, updated }；updated=false 表示远端与本地指纹一致
+			$result = $installer->updateFromGithub($row);
+			$skills[] = $result['skill'];
+
+			if (!empty($result['updated'])) {
+				$updated_count++;
+			} else {
+				$already_latest_count++;
+			}
+		}
+
+		// 全部已是最新时只提示「已是最新版本」，不再谎报「已更新 N 个」
+		if ($updated_count === 0) {
+			$message = '已是最新版本';
+		} elseif ($already_latest_count === 0) {
+			$message = sprintf('已更新 %d 个 Skill 到最新版本', $updated_count);
+		} else {
+			$message = sprintf('已更新 %d 个 Skill，%d 个已是最新版本', $updated_count, $already_latest_count);
 		}
 
 		return success(
-			sprintf('已更新 %d 个 Skill 到最新版本', count($skills)),
+			$message,
 			[
 				'skills' => $skills,
-				'updated' => count($skills),
+				// updated 语义调整为「实际更新的数量」（旧版为返回条数）；旧前端只读 skills，不受影响
+				'updated' => $updated_count,
+				'already_latest' => $already_latest_count,
 			]
 		);
 	}

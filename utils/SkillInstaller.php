@@ -120,9 +120,12 @@ class SkillInstaller
 	/**
 	 * Align an installed GitHub skill with its upstream and refresh its metadata.
 	 *
+	 * refinements-v0.1.3 R14：fetch 后先比较远端 HEAD 与本地指纹，一致时直接返回
+	 * 「已是最新」（不 reset、不写 meta），避免「检查已是最新、更新却又走一遍网络」。
+	 *
 	 * @param array $row Raw skills row.
 	 *
-	 * @return array Skill object matching the GET /api/skills item shape.
+	 * @return array{skill: array, updated: bool} skill 为 GET /api/skills 同形对象，updated 表示是否真的更新。
 	 */
 	public function updateFromGithub(array $row): array
 	{
@@ -131,6 +134,15 @@ class SkillInstaller
 
 		try {
 			$head = $this->git_helper->fetchHead($dest);
+			$remote_fingerprint = substr($head, 0, self::FINGERPRINT_LENGTH);
+
+			if ($remote_fingerprint === (string)($row['fingerprint'] ?? '')) {
+				$skill = $this->formatSkill($row);
+				$skill['tags'] = $this->repository->getSkillTags()[(int)$row['id']] ?? [];
+
+				return ['skill' => $skill, 'updated' => false];
+			}
+
 			$this->git_helper->resetToFetched($dest);
 
 			// 更新后 SKILL.md 的位置可能变化（仓库改布局），重新定位而不是复用安装时的路径。
@@ -160,7 +172,7 @@ class SkillInstaller
 		$skill = $this->formatSkill($updated);
 		$skill['tags'] = $this->repository->getSkillTags()[$skill_id] ?? [];
 
-		return $skill;
+		return ['skill' => $skill, 'updated' => true];
 	}
 
 	/**

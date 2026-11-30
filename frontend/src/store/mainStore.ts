@@ -36,6 +36,7 @@ import {
   SkillDetailType,
   SkillInstallTaskType,
   SkillType,
+  SkillUpdateResultType,
   SkillUpdateType,
   TagFilterType,
   TagsObjectType,
@@ -82,6 +83,33 @@ const describeVaultSetupFailure = (failure: unknown): VaultSetupErrorType => {
  * 刷新后由 getAppInfo() 消费并提示，读取后立即删除，避免重复弹窗。
  */
 export const UPDATE_RESULT_KEY = 'super-link:update-result';
+
+/** 「更新到最新」网络失败的统一文案（refinements-v0.1.3 R14） */
+const NETWORK_UPDATE_FAILURE_MESSAGE = '网络或代理不可达，请检查网络，或前往「设置 → 网络」调整代理后重试';
+
+/**
+ * 「更新到最新」失败归类（refinements-v0.1.3 R14）。
+ * 只有纯网络类失败才改写成「网络或代理不可达」并给出设置入口，其余错误透传后端原文：
+ * - SL-IO-0004：git fetch / clone 的超时、连接失败与 HTTP 403（GitHub 或代理拒绝）；
+ * - TypeError：fetch 本身失败（断网 / 代理中断），此时后端没有 message 可透传。
+ */
+const isNetworkUpdateFailure = (failure: unknown): boolean => {
+  if (failure instanceof TypeError) {
+    return true;
+  }
+
+  if (!(failure instanceof Error)) {
+    return false;
+  }
+
+  const message = failure.message;
+
+  return (
+    message.includes('[SL-IO-0004]') ||
+    /\b403\b/.test(message) ||
+    /超时|timed? ?out|ETIMEDOUT|Failed to fetch|NetworkError|Load failed/i.test(message)
+  );
+};
 
 class MainStore {
   prefStore: typeof preferencesStore;
@@ -448,6 +476,14 @@ class MainStore {
   setPreSelectedItemSettingsModal = (val: string) => {
     this.preSelectedItemSettingsModal = val;
   };
+  /**
+   * 打开设置弹窗并定位到指定分区（refinements-v0.1.3 R14，如网络失败时的「去设置 → 网络」）。
+   * SettingsDialog 在 isSettingsModalOpen 为 true 时才挂载，因此先写 preSelected 再打开即可生效。
+   */
+  openSettings = (section: string | null = null) => {
+    this.preSelectedItemSettingsModal = section;
+    this.isSettingsModalOpen = true;
+  };
   fetchItems = async () => {
     return await this.runRequest(API_ENDPOINTS.items.list, 'GET', {}, '获取项目失败').then((data) => {
       if (data === null) {
@@ -634,15 +670,55 @@ class MainStore {
 
     return updates;
   };
-  updateSkill = async (id: number) => {
-    const response = await this.runRequest(API_ENDPOINTS.skills.update, 'POST', { id }, '更新 Skill 失败');
+  /**
+   * 更新到最新（refinements-v0.1.3 R14）。
+   * 成功提示沿用后端 message（「已更新 …」/「已是最新版本」）；失败在这里统一归类并弹一次 toast，
+   * 调用方只按 { ok, updated, reason } 消费，不重复提示。
+   */
+  updateSkill = async (id: number): Promise<SkillUpdateResultType> => {
+    let failure: unknown = null;
+
+    const response = await this.runRequest(
+      API_ENDPOINTS.skills.update,
+      'POST',
+      { id },
+      '更新 Skill 失败',
+      false,
+      true,
+      (reason) => {
+        failure = reason;
+      }
+    );
 
     if (response === null) {
-      return false;
+      if (isNetworkUpdateFailure(failure)) {
+        toast.error(NETWORK_UPDATE_FAILURE_MESSAGE, {
+          position: 'top-center',
+          action: { label: '去设置 → 网络', onClick: () => this.openSettings('network') },
+        });
+
+        return { ok: false, updated: false, reason: 'network', message: NETWORK_UPDATE_FAILURE_MESSAGE };
+      }
+
+      const message = failure instanceof Error && failure.message.trim() !== '' ? failure.message : '更新 Skill 失败';
+      toast.error(message, { position: 'top-center' });
+
+      return { ok: false, updated: false, reason: 'server', message };
     }
 
-    this.fetchSkills();
-    return true;
+    const updated = Number(response?.data?.updated ?? 0) > 0;
+
+    // 只有真的更新了才需要刷新列表（未更新的行没有变化，省一次请求）
+    if (updated) {
+      this.fetchSkills();
+    }
+
+    return {
+      ok: true,
+      updated,
+      reason: null,
+      message: typeof response?.message === 'string' ? response.message : null,
+    };
   };
   exportSkill = async (id: number) => {
     const skill = this.skills.find((item) => item.id === id);

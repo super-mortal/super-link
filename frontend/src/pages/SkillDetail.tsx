@@ -45,6 +45,11 @@ import type { SkillDetailType } from '@/lib/types.ts';
 /** 本机最近一次检查时间按 Skill 记录，仅存 sessionStorage（刷新页面仍可见，关浏览器即清） */
 const LAST_CHECK_STORAGE_PREFIX = 'sl-skill-last-check-';
 
+/** 最近一次检查结果（R14）：latest = 已是最新，available = 有新版本；同样只存 sessionStorage */
+const CHECK_STATE_STORAGE_PREFIX = 'sl-skill-check-state-';
+
+type CheckStateType = 'latest' | 'available';
+
 /** 新建标签后随机换色只用后端支持的色板 key（与 utils.colorMap 一致） */
 const RANDOM_TAG_COLORS = ['gray', 'green', 'red', 'yellow', 'aqua', 'black'] as const;
 
@@ -79,6 +84,23 @@ const writeLastCheck = (skillID: number, value: string): void => {
   }
 };
 
+const readCheckState = (skillID: number): CheckStateType | null => {
+  try {
+    const value = window.sessionStorage.getItem(`${CHECK_STATE_STORAGE_PREFIX}${skillID}`);
+    return value === 'latest' || value === 'available' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeCheckState = (skillID: number, value: CheckStateType): void => {
+  try {
+    window.sessionStorage.setItem(`${CHECK_STATE_STORAGE_PREFIX}${skillID}`, value);
+  } catch {
+    // 与最近检查时间同口径：存储不可用时降级为当前页面内有效
+  }
+};
+
 /** 右栏基本信息的一行：标签左，值右（值可省略号截断或换行） */
 const InfoRow = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex justify-between gap-3">
@@ -88,25 +110,25 @@ const InfoRow = ({ label, children }: { label: string; children: ReactNode }) =>
 );
 
 const NO_UPSTREAM_HINT = '上传来源无上游更新';
+const LATEST_HINT = '已是最新版本，无需更新';
 
 /**
- * 上传来源没有上游仓库：检查更新 / 更新到最新两个按钮必须前置禁用，
- * 而不是等后端返回 SL-SKL-0005。
+ * 被前置禁用的按钮（上传来源 / 已是最新）不产生 pointer 事件，
+ * 包一层 span 才能触发悬浮提示；hint 为 null 时原样渲染。
  */
-const NoUpstreamGuard = ({ guarded, children }: { guarded: boolean; children: ReactNode }) => {
-  if (!guarded) {
+const DisabledHint = ({ hint, children }: { hint: string | null; children: ReactNode }) => {
+  if (hint === null) {
     return <>{children}</>;
   }
 
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        {/* 禁用按钮不产生 pointer 事件，包一层 span 才能触发悬浮提示 */}
-        <span tabIndex={0} className="inline-flex cursor-not-allowed" title={NO_UPSTREAM_HINT}>
+        <span tabIndex={0} className="inline-flex cursor-not-allowed" title={hint}>
           {children}
         </span>
       </TooltipTrigger>
-      <TooltipContent>{NO_UPSTREAM_HINT}</TooltipContent>
+      <TooltipContent>{hint}</TooltipContent>
     </Tooltip>
   );
 };
@@ -254,6 +276,8 @@ export const SkillDetail = observer(() => {
   const [isLoading, setIsLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState<PendingActionType>(null);
   const [lastCheckAt, setLastCheckAt] = useState<string | null>(null);
+  /** 最近一次检查结果：latest 时「更新到最新」禁用（R14） */
+  const [checkState, setCheckState] = useState<CheckStateType | null>(null);
   const [markdownView, setMarkdownView] = useState<MarkdownViewType>('rendered');
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [hasDescriptionOverflow, setHasDescriptionOverflow] = useState(false);
@@ -293,6 +317,7 @@ export const SkillDetail = observer(() => {
   useEffect(() => {
     void store.fetchTags();
     setLastCheckAt(readLastCheck(skillID));
+    setCheckState(readCheckState(skillID));
   }, [store, skillID]);
 
   useEffect(() => {
@@ -399,7 +424,17 @@ export const SkillDetail = observer(() => {
 
   const goToList = () => navigate('/');
 
+  const listSkill = store.skills.find((item) => item.id === skillID);
+  const isBusy = pendingAction !== null;
+  // 最近一次检查结果：本页检查优先，其次沿用列表卡片检查写入的 hasUpdate 标记（R14）。
+  // hasUpdate 只有「检查过」才会是布尔值，后端列表不返回该字段，undefined 表示从未检查。
+  const isLatest = checkState === 'latest' || (checkState === null && listSkill?.hasUpdate === false);
+
   const checkUpdates = async () => {
+    if (isBusy) {
+      return;
+    }
+
     setPendingAction('check');
     try {
       // 只检查当前的这一个 Skill，避免顺带刷新其它行的 hasUpdate
@@ -407,11 +442,16 @@ export const SkillDetail = observer(() => {
       if (updates === null) {
         return;
       }
+
+      const nextState: CheckStateType = updates.some((update) => update.id === skillID) ? 'available' : 'latest';
+      setCheckState(nextState);
+      writeCheckState(skillID, nextState);
+
       const stamp = formatNow();
       writeLastCheck(skillID, stamp);
       setLastCheckAt(stamp);
 
-      toast(updates.some((update) => update.id === skillID) ? '该 Skill 有新版本可用' : '该 Skill 已是最新版本', {
+      toast(nextState === 'latest' ? '该 Skill 已是最新版本' : '该 Skill 有新版本可用', {
         position: 'top-center',
       });
     } finally {
@@ -420,15 +460,34 @@ export const SkillDetail = observer(() => {
   };
 
   const updateToLatest = async () => {
+    // 兜底：按钮已禁用，但程序触发时仍然拦掉，保证「已是最新」不产生网络请求（R14）
+    if (isLatest) {
+      toast.info(LATEST_HINT, { position: 'top-center' });
+      return;
+    }
+
+    if (isBusy) {
+      return;
+    }
+
     setPendingAction('update');
     try {
-      const updated = await store.updateSkill(skillID);
-      if (!updated) {
+      const result = await store.updateSkill(skillID);
+      // 失败提示已由 store 按结构化结果统一给出（网络归类 / 后端原文），这里不重复弹 toast
+      if (!result.ok) {
         return;
       }
-      // 成功后刷新详情与列表（hasUpdate 由 store.skills 派生，刷新后自然消失）
-      await loadDetail(true);
-      await store.fetchSkills();
+
+      const stamp = formatNow();
+      setCheckState('latest');
+      writeCheckState(skillID, 'latest');
+      writeLastCheck(skillID, stamp);
+      setLastCheckAt(stamp);
+
+      if (result.updated) {
+        // 列表已由 store.updateSkill 内部刷新（hasUpdate 随之后消失），这里只重载详情的内容与指纹
+        await loadDetail(true);
+      }
     } finally {
       setPendingAction(null);
     }
@@ -490,10 +549,11 @@ export const SkillDetail = observer(() => {
 
   const { skill, content, files } = detail;
   const tagIDs = skill.tags ?? [];
-  const listSkill = store.skills.find((item) => item.id === skill.id);
   const hasUpdate = Boolean(listSkill?.hasUpdate ?? skill.hasUpdate);
-  const isBusy = pendingAction !== null;
   const isUpload = skill.source_type !== 'github';
+  // 上传来源 / 已是最新两种前置禁用提示：检查按钮只有前者，更新按钮两者都要（R14）
+  const checkHint = isUpload ? NO_UPSTREAM_HINT : null;
+  const updateHint = isUpload ? NO_UPSTREAM_HINT : isLatest ? LATEST_HINT : null;
 
   // 复制完整 SKILL.md（含 frontmatter），toast 只说「已复制」，不把正文带进通知
   const copyMarkdown = async () => {
@@ -561,7 +621,7 @@ export const SkillDetail = observer(() => {
               </div>
 
               <div className="flex flex-none flex-wrap items-center gap-2">
-                <NoUpstreamGuard guarded={isUpload}>
+                <DisabledHint hint={checkHint}>
                   <Button
                     variant="outline"
                     size="sm"
@@ -572,18 +632,18 @@ export const SkillDetail = observer(() => {
                     {pendingAction === 'check' ? <Spinner /> : <RefreshCw />}
                     检查更新
                   </Button>
-                </NoUpstreamGuard>
-                <NoUpstreamGuard guarded={isUpload}>
+                </DisabledHint>
+                <DisabledHint hint={updateHint}>
                   <Button
                     size="sm"
                     onClick={updateToLatest}
-                    disabled={isBusy || isUpload}
-                    title={isUpload ? NO_UPSTREAM_HINT : undefined}
+                    disabled={isBusy || isUpload || isLatest}
+                    title={updateHint ?? undefined}
                   >
                     {pendingAction === 'update' ? <Spinner /> : <RotateCw />}
                     更新到最新
                   </Button>
-                </NoUpstreamGuard>
+                </DisabledHint>
                 <Button variant="outline" size="sm" onClick={exportSkill} disabled={isBusy}>
                   {pendingAction === 'export' ? <Spinner /> : <Download />}
                   导出

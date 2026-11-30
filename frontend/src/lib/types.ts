@@ -104,6 +104,20 @@ export type SkillUpdateType = {
 };
 
 /**
+ * 「更新到最新」的结构化结果（refinements-v0.1.3 R14）。
+ * 调用方按 ok / reason 消费，不再自己判断错误类型与弹 toast；
+ * updated=false 且 ok=true 表示远端与本地一致（后端返回「已是最新版本」）。
+ */
+export type SkillUpdateResultType = {
+  ok: boolean;
+  updated: boolean;
+  /** network = 网络或代理不可达；server = 后端其他错误；成功为 null */
+  reason: 'network' | 'server' | null;
+  /** 成功取后端 message，失败取映射后的可读文案 */
+  message: string | null;
+};
+
+/**
  * Skill 安装任务状态（refinements-v0.1.2 §4.4 方案 B）。
  * 与后端 Utils\SkillInstallTaskPayload::format() 一一对应：后端在「建任务 + 异步 worker」
  * 模式下立刻返回任务对象，前端按 id 轮询 GET /api/skills/install/status?task-id= 取真实阶段。

@@ -18,7 +18,7 @@ type TodoRowProps = {
  *
  * 整行是 role="checkbox" 的可聚焦元素：点击任意位置（删除按钮除外）即切换完成，
  * 不提供任何编辑入口（避免「点文字进编辑」的误操作）。
- * 时间固定输出完整 'YYYY-MM-DD HH:mm'，分段标题只负责归组，不省略日期。
+ * 时间固定输出完整 'YYYY-MM-DD HH:mm'，不做分段省略。
  */
 export const TodoRow = ({ todo, onToggle, onDelete }: TodoRowProps) => {
   const toggle = () => onToggle(todo.id, !todo.done);

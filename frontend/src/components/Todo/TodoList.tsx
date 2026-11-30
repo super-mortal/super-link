@@ -9,13 +9,10 @@ import { TodoCard } from '@/components/Todo/TodoCard.tsx';
 import { TodoDoneSection } from '@/components/Todo/TodoDoneSection.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { MODULES } from '@/lib/modules.ts';
-import { getTodoDayLabel, sortTodosByDoneAt, type TodoDayLabel } from '@/lib/todoFormat.ts';
+import { sortTodosByDoneAt } from '@/lib/todoFormat.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import { LayoutType, TodoType } from '@/lib/types.ts';
 import { getSavedLayoutPreferenceForScope, saveLayoutPreferenceForScope } from '@/lib/utils.ts';
-
-/** 列表布局的分段顺序（PRD §5.3 / T8）：固定「今天 → 昨天 → 更早」，空段不渲染 */
-const DAY_ORDER: TodoDayLabel[] = ['今天', '昨天', '更早'];
 
 /** 空态矩阵（PRD §5.8）：搜索无结果只出文案，其余带一枚示意图标 */
 type TodoEmptyVariant = 'all-empty' | 'allclear' | 'done-empty' | 'search';
@@ -40,17 +37,18 @@ const TodoEmptyState = ({ variant, keyword = '' }: { variant: TodoEmptyVariant; 
 };
 
 /**
- * 待办列表外壳（PRD docs/prd/todo.md §5.1 / §5.7 / §5.8 / §6.3）。
+ * 待办列表外壳（PRD docs/prd/todo.md §5.1 / §5.7 / §5.8 / §6.3；
+ * 日期分段已按 refinements-v0.1.3 R5 取消，未完成区只剩一段）。
  *
  * 参照账号库 `AccountVaultList` 的独立外壳模式：不走 `ModuleList` 的通用三布局，
  * 但仍是普通模块（路由 `/`），由 `ModuleList` 分发后挂在 Dashboard 内——
  * Dashboard 外壳由上层统一包裹，这里不再重复套壳。
  *
  * 渲染分四支（与原型 todoContentHtml 一致）：
- * 1. 搜索：在当前筛选范围内过滤，结果平铺（不分段、不折叠已完成），已完成项保留划线样式；
+ * 1. 搜索：在当前筛选范围内过滤，结果平铺（不折叠已完成），已完成项保留划线样式；
  * 2. 筛选「已完成」：只渲染已完成，无快速输入、无折叠区；
  * 3. 筛选「未完成」：只渲染未完成，无已完成折叠区；
- * 4. 默认：快速输入 + 未完成分段/卡片 + 底部已完成折叠区。
+ * 4. 默认：快速输入 + 未完成单段（列表 / 卡片）+ 底部已完成折叠区。
  */
 export const TodoList = observer(() => {
   const store = useContext(StoreContext);
@@ -88,17 +86,12 @@ export const TodoList = observer(() => {
     saveLayoutPreferenceForScope('todos', next);
   };
 
-  /** 未完成数据源：只用 store.todos 派生，不在前端另存副本（完成后行随 store 自动离开） */
+  /** 未完成数据源：只用 store.todos 派生，不在前端另存副本（完成后行随 store 自动离开）；
+   * store 按 `created_at DESC, id DESC` 返回，未完成区直接沿用该顺序（最新在上） */
   const openTodos = store.todos.filter((todo) => !todo.done);
 
   /** 已完成数据源：按完成时间新→旧（search / 已完成筛选 / 折叠区共用同一排序口径） */
   const doneTodos = sortTodosByDoneAt(store.todos.filter((todo) => todo.done));
-
-  /** 列表分段：按 Asia/Shanghai 日期归组，空段在后面被过滤掉 */
-  const segments = DAY_ORDER.map((label) => ({
-    label,
-    todos: openTodos.filter((todo) => getTodoDayLabel(todo.created_at) === label),
-  }));
 
   /** 切换完成：乐观更新与失败回滚都在 store 里完成，这里只发动作 */
   const handleToggle = (id: number, done: boolean) => {
@@ -136,25 +129,11 @@ export const TodoList = observer(() => {
     </div>
   );
 
-  /** 搜索 / 已完成筛选的结果平铺：跟随当前布局，不做日期分段 */
-  const renderFlat = (todos: TodoType[]) => (layout === 'list' ? renderList(todos) : renderCards(todos));
+  /** 按当前布局平铺渲染：未完成单段 / 搜索结果 / 已完成筛选共用 */
+  const renderBody = (todos: TodoType[]) => (layout === 'list' ? renderList(todos) : renderCards(todos));
 
-  /** 未完成区：列表按日期三段归组；卡片不分段平铺 */
-  const openBody =
-    layout === 'list' ? (
-      <div className="flex flex-col gap-3 sm:gap-4">
-        {segments.map(({ label, todos }) =>
-          todos.length === 0 ? null : (
-            <section key={label}>
-              <h2 className="text-muted-foreground px-1 pb-2 text-xs font-semibold tracking-wide">{label}</h2>
-              {renderList(todos)}
-            </section>
-          )
-        )}
-      </div>
-    ) : (
-      renderCards(openTodos)
-    );
+  /** 未完成区：只有一段，顺序沿用 store（创建时间新→旧），不再做日期分段 */
+  const openBody = renderBody(openTodos);
 
   /** 搜索关键词以 URL 为唯一事实源（工具栏 300ms 去抖写入），这里只读 */
   const keyword = (searchParams.get('search') ?? '').trim();
@@ -176,12 +155,12 @@ export const TodoList = observer(() => {
           <p className="text-muted-foreground px-1 text-xs">
             搜索「{keyword}」，共 {hits.length} 条
           </p>
-          {renderFlat(hits)}
+          {renderBody(hits)}
         </>
       );
   } else if (filter === 'done') {
     // 只看已完成：无快速输入、无未完成区、不折叠，直接平铺（PRD §5.2 / §5.8）
-    content = doneTodos.length === 0 ? <TodoEmptyState variant="done-empty" /> : renderFlat(doneTodos);
+    content = doneTodos.length === 0 ? <TodoEmptyState variant="done-empty" /> : renderBody(doneTodos);
   } else if (filter === 'open') {
     // 只看未完成：不渲染已完成折叠区
     content = (

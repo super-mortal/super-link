@@ -72,12 +72,12 @@ export const TodoToolbar = ({ layout, onLayoutChange, onSearchChange }: TodoTool
       <ListTodo className="h-4 w-4" />
       <span className="text-sm font-medium">{MODULES.todos.label}</span>
 
-      <InputGroup className="ml-1 max-w-72 min-w-0 flex-1">
+      <InputGroup className="ml-1 min-w-0 flex-1">
         <InputGroupInput
           value={search}
           onChange={(event) => handleSearchChange(event.target.value)}
           onKeyDown={(event) => {
-            // Esc 清空搜索：与清除按钮同一路径，恢复分段 + 折叠布局并同步清理 URL
+            // Esc 清空搜索：与清除按钮同一路径，恢复完整列表 + 折叠布局并同步清理 URL
             if (event.key === 'Escape') {
               handleSearchChange('');
             }

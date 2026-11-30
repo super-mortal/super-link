@@ -12,7 +12,7 @@ type TodoDoneSectionProps = {
   todos: TodoType[];
   /** 跟随当前布局：list 渲染 TodoRow、cards 渲染 TodoCard（PRD §5.4） */
   layout: LayoutType;
-  /** 切换完成：在已完成区点击即取消完成，回到未完成区对应分段 */
+  /** 切换完成：在已完成区点击即取消完成，回到未完成区 */
   onToggle: (id: number, done: boolean) => void;
   /** 单条删除：二次确认已在行 / 卡片内部接入 */
   onDelete: (id: number) => void;

@@ -119,7 +119,7 @@ const Table = observer(() => {
     },
   ];
   const [rowSelection, setRowSelection] = React.useState({});
-  // 布局按模块记忆（refinements-v0.1.3 R9）：书签 / Skill 默认卡片，账号库默认表格
+  // 布局按模块记忆（refinements-v0.1.3 R9）：书签 / Skill / 账号库默认卡片（账号库见 R23）
   const [layout, setLayout] = useState<LayoutType>(() =>
     getSavedLayoutPreferenceForScope(module, MODULES[module].defaultLayout ?? 'list')
   );

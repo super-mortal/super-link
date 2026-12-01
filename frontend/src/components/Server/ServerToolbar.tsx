@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from 'react';
-import { ArrowDownUp, Check, LayoutGrid, LayoutList, PlusIcon, SearchIcon, Server, X } from 'lucide-react';
+import { ArrowDownUp, Check, LayoutGrid, LayoutList, PlusIcon, SearchIcon, X } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group.tsx';
 import {
@@ -57,10 +57,8 @@ export const ServerToolbar = ({
   return (
     <header className="bg-background sticky top-0 z-50 flex h-14 w-full items-center gap-1.5 border-b px-4">
       <SidebarToggler />
-      <Server className="h-4 w-4" />
-      <span className="text-sm font-medium">服务器</span>
 
-      <InputGroup className="ml-1 max-w-72 min-w-0 flex-1">
+      <InputGroup className="max-w-72 min-w-0 flex-1">
         <InputGroupInput
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}

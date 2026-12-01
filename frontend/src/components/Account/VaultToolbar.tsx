@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { observer } from 'mobx-react-lite';
-import { KeyRound, Lock, LockOpen, PlusIcon } from 'lucide-react';
+import { Lock, LockOpen, PlusIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
 import { VaultStoreContext } from '@/store/storeContext.ts';
@@ -22,7 +22,8 @@ type VaultToolbarProps = {
 /**
  * 账号库工具栏（PRD §5.3）。
  *
- * 解锁态：侧栏开关 + 模块名 + 列表控制区 + 添加账号 + 立即锁定；
+ * 解锁态：侧栏开关 + 列表控制区 + 添加账号 + 立即锁定（不再渲染模块标题，
+ * 侧栏已高亮「账号库」，标题只会重复占用横向空间，refinements-v0.1.3-2 R22）；
  * 锁定态：侧栏开关 + 「账号库已锁定」+ 解锁账号库（聚焦主密码输入框）——按 PRD §5.3
  * 「只保留」的枚举，不渲染添加账号等任何写操作 / 查看明文入口。
  */
@@ -50,8 +51,6 @@ export const VaultToolbar = observer(({ listControls, onAdd }: VaultToolbarProps
         </>
       ) : (
         <>
-          <KeyRound className="h-4 w-4" />
-          <span className="text-sm font-medium">账号库</span>
           {listControls}
           <div className="ml-auto flex items-center gap-1.5">
             {/* 只有解锁态才会渲染这个按钮，这里不再做锁定判断（PRD §5.3 锁定态枚举里没有它） */}

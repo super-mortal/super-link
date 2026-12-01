@@ -202,8 +202,8 @@ const ACCOUNTS_MODULE = {
     create: null,
     detail: (id: number) => `/accounts/${id}`,
   },
-  // 账号库首次进入默认表格（refinements-v0.1.3 R9）
-  defaultLayout: 'table',
+  // 账号库首次进入默认卡片（refinements-v0.1.3-2 R23；此前 R9 为表格）
+  defaultLayout: 'cards',
 } as const satisfies ModuleConfigType;
 
 /**

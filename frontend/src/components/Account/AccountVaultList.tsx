@@ -85,9 +85,9 @@ export const AccountVaultList = observer(() => {
   }, [searchParams, sortOptions, defaultSortOption]);
 
   const [globalFilter, setGlobalFilter] = React.useState<string>(searchKeywordParam);
-  // 账号库按自己的 key 记忆视图（refinements-v0.1.3 R9），首次进入默认表格
+  // 账号库按自己的 key 记忆视图（refinements-v0.1.3 R9），首次进入默认卡片（R23）
   const [layout, setLayout] = useState<LayoutType>(() =>
-    getSavedLayoutPreferenceForScope('accounts', MODULES.accounts.defaultLayout ?? 'table')
+    getSavedLayoutPreferenceForScope('accounts', MODULES.accounts.defaultLayout ?? 'cards')
   );
   const [columnVisibility, setColumnVisibility] = React.useState<VisibilityState>(
     getSavedLayoutColumnVisibilityPreference('accounts', layout)

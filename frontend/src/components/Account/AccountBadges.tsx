@@ -2,7 +2,7 @@ import { Lock, ShieldCheck, ShieldOff } from 'lucide-react';
 import { cn } from '@/lib/utils.ts';
 import type { AccountAuthorizationStatusType } from '@/lib/types.ts';
 
-/** 平台徽章：列表标题行、表格「平台」列共用（卡片已由头像表达平台，R41） */
+/** 平台徽章：表格「平台」列与详情头部共用（卡片 / 列表已由头像表达平台，R41） */
 export const PlatformBadge = ({ platform, className }: { platform: string; className?: string }) => (
   <span
     className={cn(

@@ -11,7 +11,7 @@ type ServerStatusNoticeProps = {
  * 非在线态提示条（原型 .srv-alert，PRD §5.5）：在线态不渲染任何提示条。
  * - 离线：琥珀告警条，说明长连接已断开、数据停留时间与排查命令；
  * - 已暂停 / 等待连接：中性说明条（muted 底），分别解释暂停语义与首次连接引导。
- * 配色沿用账号库「待处理」徽章的琥珀色系写法（border/bg/text 均带 dark: 变体）。
+ * 配色沿用琥珀色系警示写法（border/bg/text 均带 dark: 变体）。
  */
 export const ServerStatusNotice = ({ status, lastReportAt }: ServerStatusNoticeProps) => {
   if (status === 'online') {

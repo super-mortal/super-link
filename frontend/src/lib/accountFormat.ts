@@ -159,3 +159,29 @@ export const platformBrandColorClass = (platform: string): string =>
 /** 平台名 → 品牌 key（账号卡片头像据此显示品牌 Logo）；非品牌平台返回 null */
 export const platformBrandKey = (platform: string): PlatformBrandKey | null =>
   matchPlatformBrandRule(platform)?.brandKey ?? null;
+
+/**
+ * 常见平台的登录页地址（R40）：仅覆盖内置品牌，未知平台不猜地址。
+ * 复用上面同一份别名匹配（「GitHub Enterprise」「AWS 控制台」等带后缀名字同样命中），
+ * 避免再写一套平台识别规则。
+ */
+const PLATFORM_LOGIN_URLS: Record<PlatformBrandKey, string> = {
+  github: 'https://github.com/login',
+  google: 'https://accounts.google.com/signin',
+  microsoft: 'https://login.microsoftonline.com',
+  x: 'https://x.com/login',
+  apple: 'https://appleid.apple.com/sign-in',
+  aws: 'https://console.aws.amazon.com',
+  notion: 'https://www.notion.so/login',
+  figma: 'https://www.figma.com/login',
+  slack: 'https://slack.com/signin',
+  vercel: 'https://vercel.com/login',
+  supabase: 'https://supabase.com/dashboard/sign-in',
+  railway: 'https://railway.com/login',
+};
+
+/** 平台名 → 登录页地址；未知平台返回空串（调用方据此清空自动填入的地址） */
+export const platformLoginUrl = (platform: string): string => {
+  const rule = matchPlatformBrandRule(platform);
+  return rule ? PLATFORM_LOGIN_URLS[rule.brandKey] : '';
+};

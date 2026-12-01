@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { toast } from 'sonner';
 import { FileText, KeyRound, Share2, User } from 'lucide-react';
@@ -18,6 +18,7 @@ import {
   type ChangeHandlerType,
 } from '@/components/Account/AccountDialogFields.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
+import { platformLoginUrl } from '@/lib/accountFormat.ts';
 import { buildAad, decryptField, encryptField } from '@/lib/vaultCrypto.ts';
 import { getDek } from '@/lib/vaultSession.ts';
 import type { AccountAuthorizationType, AccountDetailType, AccountSecretsType, TotpPayloadType } from '@/lib/types.ts';
@@ -122,24 +123,44 @@ export const AccountDialog = observer(
     const [decryptWarning, setDecryptWarning] = useState<string | null>(null);
     const [initial, setInitial] = useState<InitialValuesType | null>(null);
     const [authorizations, setAuthorizations] = useState<AccountAuthorizationType[]>([]);
+    /**
+     * 最近一次由平台自动填入的登录地址（R52）：null 表示当前地址不是自动值
+     * （用户手改过 / 编辑态回显 / 换到未知平台）。只用于「切换平台时能否覆盖」的判断，
+     * 不参与渲染，所以用 ref 而不是 state。
+     */
+    const autoLoginUrlRef = useRef<string | null>(null);
 
     const busy = submitting || loading;
 
-    const updateField = useCallback<ChangeHandlerType>((key, value) => {
-      setForm((previous) => ({ ...previous, [key]: value }) as AccountFormValuesType);
-    }, []);
-
-    /** 平台建议值：列表里已出现的平台去重排序（密文字段不参与，这里只是元数据补全） */
-    const platformOptions = useMemo(() => {
-      const names = new Set<string>();
-      for (const account of store.accounts) {
-        const value = account.platform?.trim();
-        if (value) {
-          names.add(value);
+    const updateField = useCallback<ChangeHandlerType>(
+      (key, value) => {
+        if (key === 'platform') {
+          const suggested = platformLoginUrl(value);
+          // R40 / R52：地址为空或仍是上一次自动填入值才跟随平台；用户手改过则保留
+          const canReplace = form.loginUrl === '' || form.loginUrl === autoLoginUrlRef.current;
+          // 换到未知平台时 suggested 为空：清空自动值，不回退到上一个平台的地址
+          autoLoginUrlRef.current = canReplace && suggested !== '' ? suggested : null;
+          setForm((previous) => ({
+            ...previous,
+            platform: value,
+            loginUrl: canReplace ? suggested : previous.loginUrl,
+          }));
+          return;
         }
-      }
-      return [...names].sort((a, b) => a.localeCompare(b));
-    }, [store.accounts]);
+        if (key === 'loginUrl') {
+          // 用户手改地址：此后不再被平台自动值覆盖
+          autoLoginUrlRef.current = null;
+        }
+        setForm((previous) => ({ ...previous, [key]: value }) as AccountFormValuesType);
+      },
+      [form.loginUrl]
+    );
+
+    /**
+     * 平台建议值：账号库里出现过的平台（R32，由 mainStore.seenPlatforms 会话内累积，
+     * 带筛选的列表不会缩小候选）。仅作提示不构成枚举，无候选时允许直接输入。
+     */
+    const platformOptions = store.seenPlatforms;
 
     const resetForm = useCallback(() => {
       setForm(EMPTY_FORM);
@@ -147,10 +168,13 @@ export const AccountDialog = observer(
       setDecryptWarning(null);
       setInitial(null);
       setAuthorizations([]);
+      autoLoginUrlRef.current = null;
     }, []);
 
     /** 把详情（元数据 + 解密后的明文）灌进表单，并留一份初始值快照供「改动检测」用 */
     const applyDetail = useCallback(async (detail: AccountDetailType) => {
+      // 编辑态回显的地址来自账号本身，不是平台自动填入值（R52）：重置后切换平台不会覆盖它
+      autoLoginUrlRef.current = null;
       setForm({
         name: detail.name ?? '',
         platform: detail.platform ?? '',

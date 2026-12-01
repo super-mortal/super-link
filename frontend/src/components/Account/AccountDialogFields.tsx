@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
@@ -57,10 +57,16 @@ export type ChangeHandlerType = (key: FieldKeyType, value: string) => void;
 /**
  * 平台字段：自由输入 + 已有平台候选（refinements.md §3）。
  *
- * Combobox 只承担「补全建议」：inputValue 直接与表单同步，提交值始终是输入框里的
+ * Combobox 只承担「补全建议」：输入框文本直接与表单同步，提交值始终是输入框里的
  * 平台名（任意文本都能保存），点选候选只是把它替换成该平台名。
  * 不用原生 <datalist>：它的下拉面板无法跟随主题、尺寸与 ui/select 同口径，故复用
  * 已有的 ui/combobox 原语（@base-ui/react，不新增依赖）。
+ *
+ * R25：`value` 与 `inputValue` 同时受控。只控 inputValue 时，关闭弹层会让 base-ui
+ * 按「选中项为空」把输入框回写成空串，自定义平台因此丢失。
+ * R44：`filteredItems` 受控——刚展开（typedQuery 为 null）时给出全部候选，只有用户
+ * 真正输入后才按关键字过滤；否则 base-ui 在 queryChangedAfterOpen 之后会继续按输入框
+ * 现值过滤，导致「点了箭头只看到当前平台一项」。
  */
 const PlatformCombobox = ({
   id,
@@ -76,30 +82,63 @@ const PlatformCombobox = ({
   onChange: (value: string) => void;
   disabled: boolean;
   invalid: boolean;
-}) => (
-  <Combobox modal items={options} inputValue={value} onInputValueChange={(next) => onChange(next)} autoHighlight>
-    <ComboboxInput
-      id={id}
-      className="w-full"
-      placeholder="如 GitHub、Google"
-      autoComplete="off"
-      disabled={disabled}
-      showClear={false}
-      aria-invalid={invalid ? true : undefined}
-    />
-    {/* 面板宽度对齐输入框（与 SelectContent 同宽），offset 取 4px 贴近 Select 的 popper 间距 */}
-    <ComboboxContent sideOffset={4} className="w-(--anchor-width) min-w-(--anchor-width)">
-      <ComboboxList>
-        {(item: string) => (
-          <ComboboxItem key={item} value={item}>
-            {item}
-          </ComboboxItem>
-        )}
-      </ComboboxList>
-      <ComboboxEmpty>可直接输入平台名称</ComboboxEmpty>
-    </ComboboxContent>
-  </Combobox>
-);
+}) => {
+  /** null = 本轮展开尚未输入（展示全部候选）；用户输入后为当前关键字 */
+  const [typedQuery, setTypedQuery] = useState<string | null>(null);
+
+  const filteredOptions = useMemo(() => {
+    const keyword = typedQuery?.trim().toLowerCase();
+    if (!keyword) {
+      return options;
+    }
+    return options.filter((option) => option.toLowerCase().includes(keyword));
+  }, [options, typedQuery]);
+
+  return (
+    <Combobox
+      modal
+      items={options}
+      filteredItems={filteredOptions}
+      value={value}
+      onValueChange={(next) => onChange(next ?? '')}
+      inputValue={value}
+      onInputValueChange={(next, details) => {
+        // 只有真实输入才切换为过滤态；点选候补 / 程序回填不清空「展示全部」的意图
+        if (details.reason === 'input-change' || details.reason === 'input-clear') {
+          setTypedQuery(next);
+        }
+        onChange(next);
+      }}
+      onOpenChange={(open) => {
+        if (open) {
+          setTypedQuery(null);
+        }
+      }}
+      autoHighlight
+    >
+      <ComboboxInput
+        id={id}
+        className="w-full"
+        placeholder="如 GitHub、Google"
+        autoComplete="off"
+        disabled={disabled}
+        showClear={false}
+        aria-invalid={invalid ? true : undefined}
+      />
+      {/* 面板宽度对齐输入框（与 SelectContent 同宽），offset 取 4px 贴近 Select 的 popper 间距 */}
+      <ComboboxContent sideOffset={4} className="w-(--anchor-width) min-w-(--anchor-width)">
+        <ComboboxList>
+          {(item: string) => (
+            <ComboboxItem key={item} value={item}>
+              {item}
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+        <ComboboxEmpty>可直接输入平台名称</ComboboxEmpty>
+      </ComboboxContent>
+    </Combobox>
+  );
+};
 
 /** 第一段：基础信息（PRD §10.2；R39：账号标识与密码同排） */
 export const BasicInfoFields = ({
@@ -144,7 +183,7 @@ export const BasicInfoFields = ({
         htmlFor="account-platform"
         required
         error={errors.platform}
-        hint={platformOptions.length > 0 ? '可输入新平台，也可从建议值选择' : undefined}
+        hint={platformOptions.length > 0 ? '可输入新平台，也可从建议值选择' : '暂无已有平台，可直接输入'}
       >
         <PlatformCombobox
           id="account-platform"

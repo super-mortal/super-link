@@ -226,6 +226,15 @@ class MainStore {
   accountQuerySignature = '';
   /** 账号分组字典：来自服务端 GET /api/account-groups（含每组账号数），不再从账号列表派生 */
   accountGroups: GroupDictItemType[] = [];
+  /**
+   * 会话内出现过的平台（R32）：平台输入候选的唯一来源，不再使用写死的品牌预设。
+   *
+   * `accounts` 是「带筛选条件的结果」，直接派生会把候选缩小到当前筛选的平台；
+   * 因此每次 fetchAccounts 成功都把当次结果的平台合并进这个累积集合（只增不减）。
+   * 前端没有平台字典接口（后端也未提供），已删除账号的平台会残留到本次会话刷新，
+   * 属可接受的会话内行为。
+   */
+  seenPlatforms: string[] = [];
   /** 列表查询总数（后端返回的 total），随 fetchAccounts 更新 */
   accountTotal = 0;
   /** 最近一次拉取的账号详情（含授权关系）；仅内存态，不进 URL / 存储 */
@@ -1071,6 +1080,20 @@ class MainStore {
     this.accounts = val;
   };
 
+  /** 把一次列表结果的平台去重合并进「已见平台」（R32 累积候选，筛选态同样合并） */
+  mergeSeenPlatforms = (accounts: AccountType[]) => {
+    const merged = new Set(this.seenPlatforms);
+    for (const account of accounts) {
+      const platform = account.platform?.trim();
+      if (platform) {
+        merged.add(platform);
+      }
+    }
+    if (merged.size !== this.seenPlatforms.length) {
+      this.seenPlatforms = [...merged].sort((a, b) => a.localeCompare(b));
+    }
+  };
+
   clearCurrentAccount = () => {
     this.currentAccount = null;
   };
@@ -1120,6 +1143,8 @@ class MainStore {
 
     const accounts = (response?.data?.accounts ?? []) as AccountType[];
     this.setAccounts(accounts);
+    // R32：平台候选按会话累积，带筛选的请求同样合并，避免候选被当前筛选缩小
+    this.mergeSeenPlatforms(accounts);
     this.accountTotal = Number(response?.data?.total ?? accounts.length);
     this.accountsLoaded = true;
     // 记录本次成功结果的查询签名：ensureAccountsLoaded 据此判断缓存能否复用

@@ -23,11 +23,11 @@ import { NavPlatforms } from '@/components/Sidebar/NavPlatforms.tsx';
 import { TodoOverview } from '@/components/Todo/TodoOverview.tsx';
 import { SidebarSection } from '@/components/Sidebar/SidebarSection.tsx';
 import { SidebarFilterRow } from '@/components/Sidebar/SidebarFilterRow.tsx';
-import { SidebarDotColorMenu } from '@/components/Sidebar/SidebarDotColorMenu.tsx';
-import { getServerGroupDotClass, getServerGroupNames } from '@/lib/serverFormat.ts';
+import { ServerGroupMenu } from '@/components/Sidebar/ServerGroupMenu.tsx';
+import { getServerGroupDotClass } from '@/lib/serverFormat.ts';
 import { sidebarDotColors } from '@/lib/sidebarDotColor.ts';
 import { getColorClass } from '@/lib/utils.ts';
-import { ItemType, ServerGroupType, SkillType } from '@/lib/types.ts';
+import { GroupDictItemType, ItemType, ServerGroupType, SkillType } from '@/lib/types.ts';
 
 /**
  * 侧栏「服务器分组」分区（PRD §5.5 / 决策 D10 / refinements-v0.1.2 §3.1~§3.3）。
@@ -43,14 +43,24 @@ import { ItemType, ServerGroupType, SkillType } from '@/lib/types.ts';
  *
  * 外壳与行规格复用 SidebarSection / SidebarFilterRow（§2.1 / §2.2）；本分区没有搜索动作，
  * 由 SidebarSection 渲染不可见占位，保证头部 2rem 与其他模块不跳动。
+ *
+ * 分组管理（重命名 / 删除 / 颜色）已从设置页移到行三点菜单（refinements-v0.1.3-2 R26）：
+ * 字典未加载时只用计数键兜底展示，此时没有 id，不渲染三点菜单。
  */
 const NavServerGroups = observer(() => {
   const store = React.useContext(StoreContext);
   const { isMobile, toggleSidebar } = useSidebar();
 
   const activeGroup = store.serverListParams.group ?? null;
-  const groupNames =
-    store.serverGroupDict.length > 0 ? getServerGroupNames(store.serverGroupDict) : Object.keys(store.serverGroups);
+  const groups: GroupDictItemType[] =
+    store.serverGroupDict.length > 0
+      ? store.serverGroupDict
+      : Object.keys(store.serverGroups).map((name) => ({
+          id: 0,
+          name,
+          sort: 0,
+          count: store.serverGroups[name] ?? 0,
+        }));
 
   const selectGroup = (group: ServerGroupType) => {
     // 再点一次当前分组即取消筛选（回落全量），与账号库平台筛选同款交互
@@ -65,19 +75,19 @@ const NavServerGroups = observer(() => {
   return (
     <SidebarSection label="分组">
       <SidebarMenu>
-        {groupNames.map((group) => {
+        {groups.map((group) => {
           // 三点菜单里可把分组色点改成调色板颜色（纯视觉偏好，存 localStorage）
-          const override = sidebarDotColors.get('group', group);
+          const override = sidebarDotColors.get('group', group.name);
 
           return (
             <SidebarFilterRow
-              key={group}
-              label={group}
-              count={store.serverGroups[group] ?? 0}
-              dotClass={override ? getColorClass(override) : getServerGroupDotClass(group)}
-              isActive={activeGroup === group}
-              action={<SidebarDotColorMenu scope="group" name={group} />}
-              onClick={() => selectGroup(group)}
+              key={group.name}
+              label={group.name}
+              count={store.serverGroups[group.name] ?? group.count}
+              dotClass={override ? getColorClass(override) : getServerGroupDotClass(group.name)}
+              isActive={activeGroup === group.name}
+              action={group.id > 0 ? <ServerGroupMenu group={group} /> : undefined}
+              onClick={() => selectGroup(group.name)}
             />
           );
         })}

@@ -1,4 +1,3 @@
-import * as React from 'react';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { cn } from '@/lib/utils.ts';
 import { MODULES } from '@/lib/modules.ts';
@@ -6,20 +5,23 @@ import { ModuleCardActions, useModuleItemOpen } from '@/components/Table/Fields/
 import { formatCardDate } from '@/components/Table/Fields/moduleItem.ts';
 import type { ModuleLayoutProps } from '@/components/Table/Layouts/layoutTypes.ts';
 import { CredentialRow } from '@/components/Account/CredentialRow.tsx';
-import { EncryptedNotesHint, GroupBadge, PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { EncryptedNotesHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
 import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
+import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
 import type { AccountType } from '@/lib/types.ts';
 
 /**
- * 账号库卡片布局（PRD §9.3 / §9.4）。
+ * 账号库卡片布局（R33 / R41 / R43 / R46 / R47 / R51 / R56 / R58 / R61）。
  *
- * 与书签 `CardsLayout` 共用同一套骨架（复选框左上、操作按钮右上、底部元信息），
- * 账号差异点：标题行不换行且只留账号名、「账号标识 + 密码」合并行、
- * 平台 / 2FA / 分组徽章统一放在徽章行（refinements-v0.1.2 §4.7），
- * 底部展示更新时间。每个区块由 `visibleFields` 门控。
- * O-13：标题 / 平台区与备注区各固定 3rem 槽位，底栏固定 1.75rem 并 mt-auto 贴底；
- * 字段可见但内容为空时保留空槽，用户主动隐藏字段时对应槽位收缩（与书签卡片同一原则）。
+ * 固定六槽位、顺序不变：标题 → 徽章 → 账号 / 密码 → 动态码 → 备注 → 页脚。
+ * 每个槽位受 `visibleFields` 门控：字段可见但无内容时保留最小高度空槽，后续区块不上移（R61）；
+ * 字段整体隐藏时整槽收缩。
+ *
+ * 交互（R33 / R46）：卡片整体不再可点击，只有标题进入详情；右上角按钮打开编辑弹窗，
+ * 三点菜单同时保留「查看详情」与「编辑」。
+ * 展示（R41 / R51 / R56 / R58）：头部为「头像 + 文本列」两列，文本列第一行标题、
+ * 第二行徽章（2FA 状态）；平台由头像表达、不再渲染平台文字徽章；不展示分组与「待处理」。
  */
 export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
   const moduleConfig = MODULES.accounts;
@@ -38,8 +40,12 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showPlatform = visible.has('platform');
         const showIdentifier = visible.has('identifier');
         const showPassword = visible.has('password') && Boolean(account.secrets?.password);
-        const hasNotes = Boolean(account.secrets?.notes);
+        // 账号 / 密码槽位：任一字段可见就占位（无密码时也保留空槽，避免下方区块上移）
+        const showCredential = showIdentifier || showPassword;
         const showTotp = visible.has('totp');
+        // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
+        const hasTotp = Boolean(account.secrets?.totp);
+        const hasNotes = Boolean(account.secrets?.notes);
 
         return (
           <div
@@ -47,11 +53,10 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
             data-slot="card"
             data-state={isSelected ? 'selected' : undefined}
             className={cn(
-              'onhover-container from-muted/70 to-card relative flex cursor-pointer flex-col gap-2.5 rounded-lg border bg-gradient-to-t p-4 text-left',
+              'onhover-container from-muted/70 to-card relative flex flex-col gap-2.5 rounded-lg border bg-gradient-to-t p-4 text-left',
               'hover:border-muted-foreground/40 transition-[box-shadow,border-color,background-color] hover:shadow-md',
               'data-[state=selected]:bg-muted/50 data-[state=selected]:bg-none'
             )}
-            onClick={() => openItem(account)}
           >
             <Checkbox
               checked={isSelected}
@@ -65,42 +70,53 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
               <ModuleCardActions module="accounts" item={account} />
             </div>
 
-            {/* 标题行不换行：只留账号名，右上角交给操作按钮（refinements-v0.1.2 §4.7）；
-                O-8：与书签/Skill 卡片一致，右移 12px（pl-3）避让左上多选框留约 4px 净空、下移 2px（pt-0.5）视觉找齐。
-                O-13：标题区固定 3rem 槽位（min-h-12）；标题 flex: 0 1 auto 可压缩省略。
-                头像（refinements.md §3）跟随平台字段可见性 */}
-            <div className="flex min-h-12 flex-nowrap items-center gap-1.5 pt-0.5 pr-20 pl-3">
+            {/* 头部两列（R56）：头像 + 文本列；文本列第一行标题、第二行徽章。
+                标题行只留标题与右上角操作，仅标题可进入详情（整卡不再可点击，R33）。
+                与书签/Skill 卡片一致右移 12px 避让左上多选框、下移 2px 视觉找齐。 */}
+            <div className="flex items-start gap-2 pt-0.5 pr-20 pl-3">
               {showPlatform && <AccountAvatar platform={account.platform} />}
-              <h4 className="min-w-0 flex-[0_1_auto] truncate font-semibold tracking-tight" title={account.name}>
-                {account.name}
-              </h4>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <button
+                  type="button"
+                  title={account.name}
+                  className="focus-visible:ring-ring block max-w-full min-w-0 self-start truncate rounded-sm text-left font-semibold tracking-tight hover:underline focus-visible:ring-2 focus-visible:outline-none"
+                  onClick={() => openItem(account)}
+                >
+                  {account.name}
+                </button>
+
+                {/* 徽章行（min-h-6）：2FA 状态；授权条数列表接口未返回，无数据时不渲染数字（不伪造） */}
+                <div className="flex min-h-6 flex-wrap items-center gap-1.5">
+                  {showTotp && <TotpBadge enabled={hasTotp} />}
+                </div>
+              </div>
             </div>
 
-            {(showIdentifier || showPassword) && (
-              <CredentialRow
-                identifier={account.identifier}
-                showIdentifier={showIdentifier}
-                showPassword={showPassword}
-                onCopyIdentifier={() => copyIdentifier(account.identifier)}
-                onRevealPassword={revealPassword}
-                onCopyPassword={copyPassword}
-              />
+            {/* 账号 / 密码行（min-h-9）：复制、展开、隐藏都各自 stopPropagation，不触发标题跳转 */}
+            {showCredential && (
+              <div className="flex min-h-9 items-center">
+                <CredentialRow
+                  identifier={account.identifier}
+                  showIdentifier={showIdentifier}
+                  showPassword={showPassword}
+                  onCopyIdentifier={() => copyIdentifier(account.identifier)}
+                  onRevealPassword={revealPassword}
+                  onCopyPassword={copyPassword}
+                />
+              </div>
             )}
 
-            {/* 徽章行（refinements-v0.1.2 §4.7）：平台 / 2FA / 分组与其它元信息同排，
-                右上角只留给操作按钮；平台与 2FA 仍按字段可见性门控，分组只有展示没有字段开关 */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {showPlatform && <PlatformBadge platform={account.platform} />}
-              {showTotp && <TotpBadge enabled={Boolean(account.secrets?.totp)} />}
-              <GroupBadge group={account.group} />
-            </div>
+            {/* 动态码行（min-h-7）：已开启 2FA 直接展示胶囊（R43 / R47）；未开启留空 */}
+            {showTotp && (
+              <div className="flex min-h-7 items-center">
+                {hasTotp && <AccountTotpCode accountId={account.id} secrets={account.secrets} variant="capsule" />}
+              </div>
+            )}
 
-            {/* O-13：备注区固定 3rem 槽位（min-h-12），notes 字段可见即占位（无备注也保留空槽），
-                用户主动隐藏字段时整槽收缩；备注是密文字段，卡片态只提示已加密，不渲染占位明文 */}
+            {/* 备注区（min-h-12）：备注是密文字段，卡片态只提示已加密，不渲染占位明文 */}
             {visible.has('notes') && <div className="min-h-12">{hasNotes && <EncryptedNotesHint />}</div>}
 
-            {/* 卡片底部：更新时间（2FA 已移到上方徽章行，不再重复）；
-                O-13：底栏固定 1.75rem 槽位（min-h-7）并 mt-auto 贴卡片底部 */}
+            {/* 页脚（min-h-7）并 mt-auto 贴卡片底部 */}
             <div className="text-muted-foreground mt-auto flex min-h-7 items-center gap-3 border-t pt-2 text-[11px]">
               <span>
                 {moduleConfig.dateLabel}：{formatCardDate(moduleConfig.dateOf(account))}

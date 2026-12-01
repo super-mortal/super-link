@@ -120,14 +120,15 @@ export const ModuleCardActions = observer(({ module, item }: { module: ModuleKey
 
   return (
     <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+      {/* 账号的右上角按钮直接打开编辑弹窗（R46）；书签 / Skill 保持「查看详情 / 编辑」原行为 */}
       <button
         type="button"
-        aria-label={detailPath ? '查看详情' : '编辑'}
-        title={detailPath ? '查看详情' : '编辑'}
+        aria-label={isAccount ? '编辑账号' : detailPath ? '查看详情' : '编辑'}
+        title={isAccount ? '编辑账号' : detailPath ? '查看详情' : '编辑'}
         className={actionButtonClass}
-        onClick={() => openItem(item)}
+        onClick={() => (isAccount ? accountDialog?.openEdit(item.id) : openItem(item))}
       >
-        <Maximize2 className="size-4" />
+        {isAccount ? <Pencil className="size-4" /> : <Maximize2 className="size-4" />}
       </button>
 
       <DropdownMenu>
@@ -169,6 +170,11 @@ export const ModuleCardActions = observer(({ module, item }: { module: ModuleKey
             </>
           ) : isAccount ? (
             <>
+              {/* 查看详情保留在菜单里（卡片整体不再可点击，只有标题进详情，R46） */}
+              <DropdownMenuItem onSelect={() => openItem(item)}>
+                <Eye />
+                查看详情
+              </DropdownMenuItem>
               {/* 编辑打开账号弹窗：列表数据不含密文，弹窗按账号 id 现场拉详情解密后回显 */}
               <DropdownMenuItem onSelect={() => accountDialog?.openEdit(item.id)}>
                 <Pencil />

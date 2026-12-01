@@ -11,7 +11,7 @@ super-link 是自托管的个人数据管理工具，从书签管理起步，通
 - 前端：React 19 + TypeScript 5.8 + Vite 7 SPA（`frontend/`）
 - 后端：PHP 8.4 + Apache，纯 JSON REST API（无服务端渲染 UI）
 - 数据库：SQLite（默认 `storage/link_navigator.db`）
-- 文档：产品需求文档放在 `docs/prd/`；账号库见 [docs/prd/account-vault.md](docs/prd/account-vault.md)，优化项见 [docs/prd/optimization.md](docs/prd/optimization.md)（v0.0.6），v0.1.2（分组统一管理 / 界面修复 / 账号库清理）见 [docs/prd/refinements-v0.1.2.md](docs/prd/refinements-v0.1.2.md)，v0.1.3（界面一致性 / 待办去日期分段 / 随手记并入待办）见 [docs/prd/refinements-v0.1.3.md](docs/prd/refinements-v0.1.3.md)，服务器监控（Hub + link-agent）见 [docs/prd/server.md](docs/prd/server.md)，待办见 [docs/prd/todo.md](docs/prd/todo.md)；本地 HTML 高保真交互原型在 `mockups/`（不随仓库提交）
+- 文档：产品需求文档放在 `docs/prd/`；账号库见 [docs/prd/account-vault.md](docs/prd/account-vault.md)，优化项见 [docs/prd/optimization.md](docs/prd/optimization.md)（v0.0.6），v0.1.2（分组统一管理 / 界面修复 / 账号库清理）见 [docs/prd/refinements-v0.1.2.md](docs/prd/refinements-v0.1.2.md)，v0.1.3（界面一致性 / 待办去日期分段 / 随手记并入待办）见 [docs/prd/refinements-v0.1.3-1.md](docs/prd/refinements-v0.1.3-1.md)（v0.1.3 按批次拆分为 `-1`、`-2`……，决策编号跨批次连续），服务器监控（Hub + link-agent）见 [docs/prd/server.md](docs/prd/server.md)，待办见 [docs/prd/todo.md](docs/prd/todo.md)；本地 HTML 高保真交互原型在 `mockups/`（不随仓库提交）
 
 ## 版本发布记录
 

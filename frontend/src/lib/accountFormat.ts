@@ -97,13 +97,39 @@ export const isAccountPending = (account: AccountType): boolean => {
  * 用 Tailwind 调色板类而非十六进制：暗色主题下深色品牌色不可见，需要换成浅一档，
  * 与 serverFormat.ts 的 SERVER_STATUS 同一口径；调用方不再追加 dark: 变体。
  */
-export type PlatformBrandKey = 'github' | 'google' | 'microsoft' | 'x';
+export type PlatformBrandKey =
+  | 'github'
+  | 'google'
+  | 'microsoft'
+  | 'x'
+  | 'apple'
+  | 'aws'
+  | 'notion'
+  | 'figma'
+  | 'slack'
+  | 'vercel'
+  | 'supabase'
+  | 'railway';
 
+/**
+ * 别名按「等值或别名 + 空格前缀」匹配，因此只需列出最核心的名字；
+ * 带后缀的平台名（如「Apple ID」「AWS 控制台」）由前缀规则自然覆盖。
+ * 新增品牌时同步补 `AccountAvatar` 的 `BRAND_ICONS`（图标缺失时由首字母兜底）。
+ */
 const PLATFORM_BRAND_RULES: { brandKey: PlatformBrandKey; aliases: string[]; colorClass: string }[] = [
   { brandKey: 'github', aliases: ['github'], colorClass: 'bg-neutral-800 dark:bg-neutral-200' },
   { brandKey: 'google', aliases: ['google', 'gmail'], colorClass: 'bg-blue-500' },
   { brandKey: 'microsoft', aliases: ['microsoft', 'outlook', 'azure'], colorClass: 'bg-blue-600' },
   { brandKey: 'x', aliases: ['x', 'twitter'], colorClass: 'bg-neutral-500 dark:bg-neutral-400' },
+  { brandKey: 'apple', aliases: ['apple', 'icloud'], colorClass: 'bg-neutral-700 dark:bg-neutral-300' },
+  { brandKey: 'aws', aliases: ['aws', 'amazon web services'], colorClass: 'bg-amber-500 dark:bg-amber-400' },
+  { brandKey: 'notion', aliases: ['notion'], colorClass: 'bg-neutral-600 dark:bg-neutral-300' },
+  { brandKey: 'figma', aliases: ['figma'], colorClass: 'bg-violet-500 dark:bg-violet-400' },
+  { brandKey: 'slack', aliases: ['slack'], colorClass: 'bg-purple-700 dark:bg-purple-400' },
+  { brandKey: 'vercel', aliases: ['vercel'], colorClass: 'bg-neutral-900 dark:bg-neutral-100' },
+  { brandKey: 'supabase', aliases: ['supabase'], colorClass: 'bg-emerald-500 dark:bg-emerald-400' },
+  // tabler 暂无 Railway 品牌图标，头像按「品牌色底 + 首字母 R」渲染（非未知平台的中性回退）
+  { brandKey: 'railway', aliases: ['railway'], colorClass: 'bg-violet-600 dark:bg-violet-400' },
 ];
 
 /** 未知平台的中性回退色：固定值，不用随机色（同一平台每次渲染颜色必须一致） */

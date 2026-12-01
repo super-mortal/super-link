@@ -50,7 +50,7 @@ export const NotesQuickAdd = observer(() => {
   return (
     <form
       // 吸顶：内容区是内部滚动容器，列表滚很长时依然可直接记录
-      className="bg-card focus-within:border-ring focus-within:ring-ring/50 sticky top-0 z-40 flex flex-col gap-2 rounded-lg border p-2.5 shadow-xs transition-[color,box-shadow] focus-within:ring-[3px] sm:p-3"
+      className="bg-card focus-within:border-ring focus-within:ring-ring/35 dark:focus-within:ring-ring/30 sticky top-0 z-40 flex flex-col gap-2 rounded-lg border p-2.5 shadow-xs transition-[color,box-shadow] focus-within:ring-2 sm:p-3"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

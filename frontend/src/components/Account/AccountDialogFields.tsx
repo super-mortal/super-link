@@ -3,7 +3,6 @@ import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
 import {
   Combobox,
   ComboboxContent,
@@ -28,10 +27,8 @@ export type AccountFormValuesType = {
   platform: string;
   identifier: string;
   loginUrl: string;
-  groupId: string;
   password: string;
   totpSecret: string;
-  totpIssuer: string;
   notes: string;
 };
 
@@ -42,9 +39,6 @@ export type AccountFormErrorsType = {
   identifier: string | null;
   totp: string | null;
 };
-
-/** Radix Select 不允许空字符串 value，「不分组」用哨兵值表示（与授权弹窗同一手法） */
-export const NO_GROUP_VALUE = 'none';
 
 /** 长度上限与后端 AccountPayload 保持一致，前端先拦，少一次无效请求 */
 export const MAX_PLATFORM_LENGTH = 40;
@@ -107,13 +101,12 @@ const PlatformCombobox = ({
   </Combobox>
 );
 
-/** 第一段：基础信息（PRD §10.2） */
+/** 第一段：基础信息（PRD §10.2；R39：账号标识与密码同排） */
 export const BasicInfoFields = ({
   values,
   onChange,
   errors,
   platformOptions,
-  groupOptions,
   disabled,
 }: {
   values: AccountFormValuesType;
@@ -121,101 +114,9 @@ export const BasicInfoFields = ({
   errors: AccountFormErrorsType;
   /** 平台建议值：来自列表里已出现的平台（去重排序），仅作提示不构成枚举 */
   platformOptions: string[];
-  groupOptions: { id: number; name: string }[];
-  disabled: boolean;
-}) => (
-  <div className="grid gap-4 sm:grid-cols-2">
-    <AccountFormField label="显示名称" htmlFor="account-name" required error={errors.name}>
-      <Input
-        id="account-name"
-        value={values.name}
-        onChange={(event) => onChange('name', event.target.value)}
-        placeholder="如 GitHub 主账号"
-        autoComplete="off"
-        disabled={disabled}
-        aria-invalid={errors.name ? true : undefined}
-      />
-    </AccountFormField>
-
-    <AccountFormField
-      label="平台"
-      htmlFor="account-platform"
-      required
-      error={errors.platform}
-      hint={platformOptions.length > 0 ? '可输入新平台，也可从建议值选择' : undefined}
-    >
-      <PlatformCombobox
-        id="account-platform"
-        value={values.platform}
-        options={platformOptions}
-        onChange={(value) => onChange('platform', value)}
-        disabled={disabled}
-        invalid={Boolean(errors.platform)}
-      />
-    </AccountFormField>
-
-    <AccountFormField label="账号标识" htmlFor="account-identifier" required error={errors.identifier}>
-      <Input
-        id="account-identifier"
-        value={values.identifier}
-        onChange={(event) => onChange('identifier', event.target.value)}
-        placeholder="如 mortal@gmail.com"
-        autoComplete="off"
-        disabled={disabled}
-        aria-invalid={errors.identifier ? true : undefined}
-      />
-    </AccountFormField>
-
-    <AccountFormField
-      label="分组"
-      htmlFor="account-group"
-      hint={groupOptions.length === 0 ? '暂无分组，请在『设置 → 分组』里添加' : '分组在『设置 → 分组』里维护'}
-    >
-      <Select
-        value={values.groupId}
-        onValueChange={(value) => onChange('groupId', value)}
-        disabled={disabled || groupOptions.length === 0}
-      >
-        <SelectTrigger id="account-group" className="w-full">
-          <SelectValue placeholder="选择分组" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NO_GROUP_VALUE}>不分组</SelectItem>
-          {groupOptions.map((item) => (
-            <SelectItem key={item.id} value={String(item.id)}>
-              {item.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </AccountFormField>
-
-    <AccountFormField label="登录地址" htmlFor="account-login-url" className="sm:col-span-2">
-      <Input
-        id="account-login-url"
-        value={values.loginUrl}
-        onChange={(event) => onChange('loginUrl', event.target.value)}
-        placeholder="如 https://github.com/login"
-        autoComplete="off"
-        disabled={disabled}
-      />
-    </AccountFormField>
-  </div>
-);
-
-/** 第二段：凭据与 2FA（PRD §10.2：密码显示/隐藏 + 生成 20 位强密码） */
-export const CredentialFields = ({
-  values,
-  onChange,
-  errors,
-  disabled,
-}: {
-  values: AccountFormValuesType;
-  onChange: ChangeHandlerType;
-  errors: AccountFormErrorsType;
   disabled: boolean;
 }) => {
-  // 明文切换状态只在本段存活：弹窗关闭即卸载，重开自动回到掩码态（PRD §7.4）
+  // 明文切换状态只在本段存活：弹窗关闭即卸载，重开自动回到掩码态（PRD §7.4 / R37）
   const [passwordVisible, setPasswordVisible] = useState(false);
 
   const handleGenerate = () => {
@@ -226,19 +127,55 @@ export const CredentialFields = ({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
+      <AccountFormField label="显示名称" htmlFor="account-name" required error={errors.name}>
+        <Input
+          id="account-name"
+          value={values.name}
+          onChange={(event) => onChange('name', event.target.value)}
+          placeholder="如 GitHub 主账号"
+          autoComplete="off"
+          disabled={disabled}
+          aria-invalid={errors.name ? true : undefined}
+        />
+      </AccountFormField>
+
       <AccountFormField
-        label="密码"
-        htmlFor="account-password"
-        className="sm:col-span-2"
-        hint="可为空，如通过第三方登录的账号不需要存密码"
+        label="平台"
+        htmlFor="account-platform"
+        required
+        error={errors.platform}
+        hint={platformOptions.length > 0 ? '可输入新平台，也可从建议值选择' : undefined}
       >
+        <PlatformCombobox
+          id="account-platform"
+          value={values.platform}
+          options={platformOptions}
+          onChange={(value) => onChange('platform', value)}
+          disabled={disabled}
+          invalid={Boolean(errors.platform)}
+        />
+      </AccountFormField>
+
+      <AccountFormField label="账号标识" htmlFor="account-identifier" required error={errors.identifier}>
+        <Input
+          id="account-identifier"
+          value={values.identifier}
+          onChange={(event) => onChange('identifier', event.target.value)}
+          placeholder="如 mortal@gmail.com"
+          autoComplete="off"
+          disabled={disabled}
+          aria-invalid={errors.identifier ? true : undefined}
+        />
+      </AccountFormField>
+
+      <AccountFormField label="密码" htmlFor="account-password" hint="可为空，如通过第三方登录的账号不需要存密码">
         <div className="flex items-center gap-1.5">
           <Input
             id="account-password"
             type={passwordVisible ? 'text' : 'password'}
             value={values.password}
             onChange={(event) => onChange('password', event.target.value)}
-            placeholder="可为空"
+            placeholder="输入或生成一个强密码"
             // new-password：避免浏览器把已存密码自动填进来，掩盖用户真实输入
             autoComplete="new-password"
             disabled={disabled}
@@ -259,45 +196,84 @@ export const CredentialFields = ({
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            size="icon"
             className="shrink-0"
             onClick={handleGenerate}
             disabled={disabled}
             title="生成 20 位强密码"
+            aria-label="生成 20 位强密码"
           >
             <KeyRound />
-            <span className="hidden sm:inline">生成</span>
           </Button>
         </div>
       </AccountFormField>
 
+      <AccountFormField label="登录地址" htmlFor="account-login-url" className="sm:col-span-2">
+        <Input
+          id="account-login-url"
+          value={values.loginUrl}
+          onChange={(event) => onChange('loginUrl', event.target.value)}
+          placeholder="如 https://github.com/login"
+          autoComplete="off"
+          disabled={disabled}
+        />
+      </AccountFormField>
+    </div>
+  );
+};
+
+/**
+ * 第二段：两步验证（PRD §10.2）。
+ *
+ * R36：issuer 不再单独填写，保存时固定取平台名（见 AccountDialog.buildTotpPayload）；
+ * R37：secret 默认掩码，右侧「显示 / 隐藏」切换，保持等宽字体便于核对 Base32。
+ */
+export const TotpFields = ({
+  values,
+  onChange,
+  errors,
+  disabled,
+}: {
+  values: AccountFormValuesType;
+  onChange: ChangeHandlerType;
+  errors: AccountFormErrorsType;
+  disabled: boolean;
+}) => {
+  // 与密码同一口径：明文只在本次弹窗存活，关闭即卸载回掩码
+  const [secretVisible, setSecretVisible] = useState(false);
+
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
       <AccountFormField
         label="TOTP Secret"
         htmlFor="account-totp-secret"
+        className="sm:col-span-2"
         error={errors.totp}
         hint="Base32 密钥，留空表示不开启两步验证"
       >
-        <Input
-          id="account-totp-secret"
-          value={values.totpSecret}
-          onChange={(event) => onChange('totpSecret', event.target.value)}
-          placeholder="如 JBSWY3DPEHPK3PXP"
-          autoComplete="off"
-          disabled={disabled}
-          className="font-mono"
-          aria-invalid={errors.totp ? true : undefined}
-        />
-      </AccountFormField>
-
-      <AccountFormField label="发行方（issuer）" htmlFor="account-totp-issuer">
-        <Input
-          id="account-totp-issuer"
-          value={values.totpIssuer}
-          onChange={(event) => onChange('totpIssuer', event.target.value)}
-          placeholder="如 GitHub"
-          autoComplete="off"
-          disabled={disabled}
-        />
+        <div className="flex items-center gap-1.5">
+          <Input
+            id="account-totp-secret"
+            type={secretVisible ? 'text' : 'password'}
+            value={values.totpSecret}
+            onChange={(event) => onChange('totpSecret', event.target.value)}
+            placeholder="如 JBSWY3DPEHPK3PXP"
+            autoComplete="off"
+            disabled={disabled}
+            className="min-w-0 flex-1 font-mono"
+            aria-invalid={errors.totp ? true : undefined}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setSecretVisible((visible) => !visible)}
+            disabled={disabled}
+          >
+            {secretVisible ? '隐藏' : '显示'}
+          </Button>
+        </div>
       </AccountFormField>
     </div>
   );

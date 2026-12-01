@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { toast } from 'sonner';
+import { FileText, KeyRound, Share2, User } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
@@ -8,11 +9,10 @@ import {
   AuthorizationFields,
   BASE32_PATTERN,
   BasicInfoFields,
-  CredentialFields,
   MAX_IDENTIFIER_LENGTH,
   MAX_PLATFORM_LENGTH,
-  NO_GROUP_VALUE,
   NotesField,
+  TotpFields,
   type AccountFormErrorsType,
   type AccountFormValuesType,
   type ChangeHandlerType,
@@ -23,7 +23,7 @@ import { getDek } from '@/lib/vaultSession.ts';
 import type { AccountAuthorizationType, AccountDetailType, AccountSecretsType, TotpPayloadType } from '@/lib/types.ts';
 
 /**
- * 添加 / 编辑账号弹窗（PRD §10.2 / §10.3 / §9.7）：四段表单（基础信息 / 凭据与 2FA /
+ * 添加 / 编辑账号弹窗（PRD §10.2 / §10.3 / §9.7）：四段表单（基础信息 / 两步验证 /
  * 授权关系 / 备注），新建与编辑复用同一弹窗——两边字段与校验完全一致，拆成两个弹窗
  * 只会让校验与密文契约复制两份。
  *
@@ -33,6 +33,8 @@ import type { AccountAuthorizationType, AccountDetailType, AccountSecretsType, T
  * - PATCH 语义：secrets 里键不存在的字段保持原值，显式 null 表示清空；
  * - 只有真的提交了新密码密文，后端才会刷新 password_updated_at（AccountsUpdateController），
  *   所以「没改密码就不提交密码密文」直接决定「上次改密」日期是否正确（PRD §10.3）。
+ *
+ * R51：账号库不再有分组概念，提交的元数据里不再带 group_id（编辑时后端保留原值）。
  */
 
 /**
@@ -63,10 +65,8 @@ const EMPTY_FORM: AccountFormValuesType = {
   platform: '',
   identifier: '',
   loginUrl: '',
-  groupId: NO_GROUP_VALUE,
   password: '',
   totpSecret: '',
-  totpIssuer: '',
   notes: '',
 };
 
@@ -76,7 +76,8 @@ const EMPTY_ERRORS: AccountFormErrorsType = { name: null, platform: null, identi
 type InitialValuesType = {
   password: string;
   totpSecret: string;
-  totpIssuer: string;
+  /** 平台初始值：TOTP issuer 固定取平台名（R36），平台变化需要按新 issuer 重加密 */
+  platform: string;
   /** TOTP 载荷里的 account 段不进表单，重加密时原样带回，避免用户改个 secret 把它弄丢 */
   totpAccount: string | null;
   notes: string;
@@ -85,10 +86,21 @@ type InitialValuesType = {
 /** 归一化用户输入的 Base32 secret：去空白与结尾 `=`，保存统一形态便于详情页直接参与计算 */
 const normalizeSecret = (value: string): string => value.replace(/\s+/g, '').replace(/=+$/, '');
 
-/** 弹窗分段标题（PRD §10.2 四段表单） */
-const DialogSection = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
+/** 弹窗分段标题（PRD §10.2 四段表单，R30：标题带图标） */
+const DialogSection = ({
+  icon,
+  title,
+  hint,
+  children,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) => (
   <section className="flex flex-col gap-2.5">
-    <div className="flex flex-wrap items-baseline gap-x-2">
+    <div className="flex flex-wrap items-center gap-x-2">
+      <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
       <h3 className="text-[13px] font-semibold">{title}</h3>
       {hint ? <span className="text-muted-foreground text-xs">{hint}</span> : null}
     </div>
@@ -144,10 +156,8 @@ export const AccountDialog = observer(
         platform: detail.platform ?? '',
         identifier: detail.identifier ?? '',
         loginUrl: detail.login_url ?? '',
-        groupId: detail.group_id ? String(detail.group_id) : NO_GROUP_VALUE,
         password: '',
         totpSecret: '',
-        totpIssuer: '',
         notes: '',
       });
       setAuthorizations(detail.authorizations ?? []);
@@ -200,13 +210,12 @@ export const AccountDialog = observer(
         ...previous,
         password: passwordValue,
         totpSecret: totpPayload?.secret ?? '',
-        totpIssuer: totpPayload?.issuer ?? '',
         notes: notesValue,
       }));
       setInitial({
         password: passwordValue,
         totpSecret: totpPayload?.secret ?? '',
-        totpIssuer: totpPayload?.issuer ?? '',
+        platform: detail.platform ?? '',
         totpAccount: totpPayload?.account ?? null,
         notes: notesValue,
       });
@@ -268,6 +277,10 @@ export const AccountDialog = observer(
       }
     }, [store, accountId]);
 
+    /**
+     * TOTP 明文载荷：issuer 固定取平台名（R36：用户不再单独填写发行方），
+     * 验证器 App 里显示的就是平台名；account 段从旧载荷带回，不做额外改动。
+     */
     const buildTotpPayload = useCallback(
       (accountSegment?: string | null): string | null => {
         const secret = normalizeSecret(form.totpSecret);
@@ -275,7 +288,7 @@ export const AccountDialog = observer(
           return null;
         }
         const payload: TotpPayloadType = { secret };
-        const issuer = form.totpIssuer.trim();
+        const issuer = form.platform.trim();
         if (issuer) {
           payload.issuer = issuer;
         }
@@ -284,7 +297,7 @@ export const AccountDialog = observer(
         }
         return JSON.stringify(payload);
       },
-      [form.totpSecret, form.totpIssuer]
+      [form.totpSecret, form.platform]
     );
 
     /**
@@ -319,7 +332,9 @@ export const AccountDialog = observer(
      * - 密码没改过就不提交密文：后端只在收到新 password_ct 时才刷新 password_updated_at
      *   （AccountsUpdateController），不提交才能保留「上次改密」原日期（PRD §10.3）；
      * - 改成空串 = 显式清空（传 null，密文与 nonce 一起置 NULL）；
-     * - TOTP 仅在 secret / issuer 变化时重加密，未纳入表单的 account 段原样带回。
+     * - TOTP 的 issuer 固定取平台名（R36）：secret 变化，或平台变化导致 issuer 变化时，
+     *   按新 payload 重加密；平台未变时不动旧密文，避免把历史 issuer 当成「必经迁移」
+     *   改写用户数据（旧数据保持原样，仍可正常解密显示）。account 段原样带回。
      */
     const buildEditSecrets = useCallback(
       async (dek: CryptoKey, id: number): Promise<AccountSecretsType | null> => {
@@ -333,10 +348,10 @@ export const AccountDialog = observer(
         }
 
         const normalizedSecret = normalizeSecret(form.totpSecret);
-        if (
-          normalizedSecret !== normalizeSecret(initial.totpSecret) ||
-          form.totpIssuer.trim() !== initial.totpIssuer.trim()
-        ) {
+        const secretChanged = normalizedSecret !== normalizeSecret(initial.totpSecret);
+        // 平台变化 → issuer 跟随平台名（R36），已有 TOTP 需按新 issuer 重加密
+        const platformChanged = form.platform.trim() !== initial.platform.trim();
+        if (secretChanged || (normalizedSecret !== '' && platformChanged)) {
           const totpPayload = buildTotpPayload(initial.totpAccount);
           secrets.totp = totpPayload ? await encryptField(dek, totpPayload, buildAad(id, 'totp')) : null;
         }
@@ -347,7 +362,7 @@ export const AccountDialog = observer(
 
         return Object.keys(secrets).length > 0 ? secrets : null;
       },
-      [initial, form.password, form.totpSecret, form.totpIssuer, form.notes, buildTotpPayload]
+      [initial, form.password, form.totpSecret, form.platform, form.notes, buildTotpPayload]
     );
 
     /** 本地校验：必填 trim 非空 + 长度上限 + TOTP Base32（与后端 AccountPayload 同一口径） */
@@ -397,12 +412,12 @@ export const AccountDialog = observer(
 
       setSubmitting(true);
       try {
+        // R51：不再提交分组；编辑时后端按 PATCH 语义保留原 group_id，新建留空
         const metadata = {
           name: form.name.trim(),
           platform: form.platform.trim(),
           identifier: form.identifier.trim(),
           login_url: form.loginUrl.trim(),
-          group_id: form.groupId === NO_GROUP_VALUE ? null : Number(form.groupId),
         };
 
         if (isEdit && accountId !== null) {
@@ -456,22 +471,21 @@ export const AccountDialog = observer(
             <div className="no-scrollbar flex max-h-[65vh] flex-col gap-5 overflow-y-auto pr-1">
               {decryptWarning ? <p className="text-destructive text-xs">{decryptWarning}</p> : null}
 
-              <DialogSection title="基础信息">
+              <DialogSection icon={<User />} title="基础信息">
                 <BasicInfoFields
                   values={form}
                   onChange={updateField}
                   errors={errors}
                   platformOptions={platformOptions}
-                  groupOptions={store.accountGroups}
                   disabled={busy}
                 />
               </DialogSection>
 
-              <DialogSection title="凭据与 2FA">
-                <CredentialFields values={form} onChange={updateField} errors={errors} disabled={busy} />
+              <DialogSection icon={<KeyRound />} title="两步验证">
+                <TotpFields values={form} onChange={updateField} errors={errors} disabled={busy} />
               </DialogSection>
 
-              <DialogSection title="授权关系" hint={isEdit ? undefined : '保存后可在详情页管理'}>
+              <DialogSection icon={<Share2 />} title="授权关系" hint={isEdit ? undefined : '保存后可在详情页管理'}>
                 <AuthorizationFields
                   accountId={accountId}
                   authorizations={authorizations}
@@ -479,7 +493,7 @@ export const AccountDialog = observer(
                 />
               </DialogSection>
 
-              <DialogSection title="备注">
+              <DialogSection icon={<FileText />} title="备注">
                 <NotesField values={form} onChange={updateField} disabled={busy} />
               </DialogSection>
             </div>
@@ -491,7 +505,7 @@ export const AccountDialog = observer(
             </Button>
             <Button onClick={() => void handleSubmit()} disabled={busy}>
               {submitting && <Spinner />}
-              {submitting ? '保存中…' : '保存'}
+              {submitting ? '保存中…' : '保存账号'}
             </Button>
           </div>
         </DialogContent>

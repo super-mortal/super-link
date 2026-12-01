@@ -21,9 +21,10 @@ export const ServerInstallCard = () => {
         <CardTitle className="text-base">接入信息</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="bg-muted overflow-x-auto rounded-md px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre">
+        {/* 块级代码块 + 块内横向滚动：模板里的 Hub 地址可能很长，不能撑宽卡片（R55） */}
+        <code className="bg-muted block max-w-full overflow-x-auto rounded-md px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-nowrap">
           {installTemplate}
-        </div>
+        </code>
         <p className="text-muted-foreground mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>

@@ -69,7 +69,8 @@ export const ServerResetTokenDialog = observer(
 
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-[600px]">
+        {/* 内容只有 Token 指引 / 二次确认，无浮层可被裁切：直接兜底横向溢出（R55） */}
+        <DialogContent className="overflow-x-hidden sm:max-w-[600px]">
           {step === 'guide' && result && server ? (
             <>
               <DialogHeader>

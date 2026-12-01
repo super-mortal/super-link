@@ -19,11 +19,19 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
         <KeyRound className="size-3.5" aria-hidden="true" />
         Agent Token（仅此一次完整展示）
       </h3>
-      <div className="flex items-center gap-2">
-        <code className="bg-muted min-w-0 flex-1 rounded-md px-3 py-2 font-mono text-xs break-all select-all">
+      {/* Token 与安装命令同构：块级代码块 flex:1 1 0 + min-w-0 承担超长内容（块内横向滚动，
+          不再撑宽弹窗），复制按钮 shrink-0 固定在右侧、不换行占位（R55 / R60） */}
+      <div className="flex min-w-0 items-center gap-2">
+        <code className="bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
           {token}
         </code>
-        <Button variant="outline" size="sm" className="shrink-0" onClick={() => void copySecret(token)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          aria-label="复制 Agent Token"
+          onClick={() => void copySecret(token)}
+        >
           <Copy />
           复制
         </Button>
@@ -39,13 +47,21 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
         <Terminal className="size-3.5" aria-hidden="true" />
         安装命令（一行，拷贝到被监控机器执行）
       </h3>
-      <div className="bg-muted overflow-x-auto rounded-md px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre">
-        {installCommand}
+      <div className="flex min-w-0 items-center gap-2">
+        <code className="bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
+          {installCommand}
+        </code>
+        <Button
+          variant="outline"
+          size="sm"
+          className="shrink-0"
+          aria-label="复制安装命令"
+          onClick={() => void copySecret(installCommand)}
+        >
+          <ClipboardCopy />
+          复制
+        </Button>
       </div>
-      <Button variant="default" size="sm" className="self-start" onClick={() => void copySecret(installCommand)}>
-        <ClipboardCopy />
-        复制安装命令
-      </Button>
       <p className="text-muted-foreground text-xs leading-relaxed">
         安装脚本自动识别架构（amd64/arm64）下载静态二进制并注册 systemd 服务；Agent 通过 Token 认证，不需要 SSH 凭据。
       </p>

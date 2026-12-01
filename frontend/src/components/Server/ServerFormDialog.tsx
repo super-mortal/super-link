@@ -153,7 +153,9 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[600px]">
+      {/* 仅在「已创建 / Token 指引」态追加 overflow-x-hidden 兜底；表单态不加，
+          以免裁切分组浮层（R55） */}
+      <DialogContent className={created ? 'overflow-x-hidden sm:max-w-[600px]' : 'sm:max-w-[600px]'}>
         {created ? (
           <>
             <DialogHeader>

@@ -921,8 +921,8 @@ class Repository
 	 * 返回 ['total' => 过滤后总数, 'accounts' => 行列表]。total 是分页前的数量，
 	 * 供前端分页；limit / offset 可选，传了才生效（前端默认自己分页）。
 	 *
-	 * 只查账号库自身的表：额外引用 account_groups 仅用于「分组名搜索」，
-	 * 绝不联查 items / tags（PRD §5.1.1 模块数据隔离）；
+	 * 只查账号库自身的表，绝不联查 items / tags / account_groups
+	 * （PRD §5.1.1 模块数据隔离；分组已从账号库界面下线，接口语义见 R51）；
 	 * 搜索只覆盖明文元数据，密文字段服务端没有密钥，无法也不应做明文搜索。
 	 */
 	public function getAccounts(array $filters = []): array
@@ -932,13 +932,12 @@ class Repository
 
 		$search = trim((string)($filters['search'] ?? ''));
 		if ($search !== '') {
-			// 四个条件共用 :search 参数；SQLite 允许同名命名参数重复出现。
-			// 分组名可搜（PRD §9.5）：用户常按「工作 / 客户」这类分组词找账号，
-			// 用 IN 子查询而不是 JOIN，避免联表产生重复行、也让 total 与列表口径天然一致。
+			// 三个条件共用 :search 参数；SQLite 允许同名命名参数重复出现。
+			// 只搜账号自身的明文字段，不再按分组名匹配（R51：分组已从账号库界面移除，
+			// 搜出「界面看不到分组」的命中会让用户困惑）。`group` 参数筛选能力保留。
 			$where[] = "(name LIKE :search ESCAPE '\\'
 				OR platform LIKE :search ESCAPE '\\'
-				OR identifier LIKE :search ESCAPE '\\'
-				OR group_id IN (SELECT id FROM account_groups WHERE name LIKE :search ESCAPE '\\'))";
+				OR identifier LIKE :search ESCAPE '\\')";
 			$bindings[':search'] = '%' . $this->escapeLike($search) . '%';
 		}
 

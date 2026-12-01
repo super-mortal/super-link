@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button.tsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.tsx';
 import { DeleteDialog } from '@/components/Table/Controls/DeleteDialog.tsx';
 import { AuthorizationStatusBadge } from '@/components/Account/AccountBadges.tsx';
-import { formatAccountDate } from '@/lib/accountFormat.ts';
 import type { AccountAuthorizationType } from '@/lib/types.ts';
 
 type AuthorizationDetailDialogProps = {
@@ -29,9 +28,9 @@ const DetailRow = ({ label, children }: { label: string; children: ReactNode }) 
 );
 
 /**
- * 授权详情弹窗（PRD §9.8 / §10.4）：只读展示站点、站点账号、备注、授权日期、状态与
- * 关联账号；底部提供「编辑」（打开授权表单弹窗）与「移除授权」（二次确认后由父级删除
- * 并刷新详情）。授权数据是明文元数据，弹窗内不出现任何密文字段。
+ * 授权详情弹窗（PRD §9.8 / §10.4）：只读展示站点、站点账号、备注、状态与关联账号；
+ * 底部提供「编辑」（打开授权表单弹窗）与「移除授权」（二次确认后由父级删除并刷新详情）。
+ * 授权数据是明文元数据，弹窗内不出现任何密文字段；R50：不再展示授权日期。
  */
 export const AuthorizationDetailDialog = ({
   authorization,
@@ -64,7 +63,6 @@ export const AuthorizationDetailDialog = ({
               <span className="text-muted-foreground">—</span>
             )}
           </DetailRow>
-          <DetailRow label="授权日期">{formatAccountDate(authorization.granted_at)}</DetailRow>
           <DetailRow label="状态">
             <AuthorizationStatusBadge status={authorization.status} />
           </DetailRow>

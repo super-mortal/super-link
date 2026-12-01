@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button.tsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import {
-  AuthorizationFields,
   BASE32_PATTERN,
   BasicInfoFields,
   MAX_IDENTIFIER_LENGTH,
@@ -17,11 +16,18 @@ import {
   type AccountFormValuesType,
   type ChangeHandlerType,
 } from '@/components/Account/AccountDialogFields.tsx';
+import {
+  AuthorizationDraftList,
+  createEmptyAuthorizationDraft,
+  toAuthorizationDraft,
+  type AuthorizationDraftPatchType,
+  type AuthorizationDraftType,
+} from '@/components/Account/AuthorizationDraftList.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import { platformLoginUrl } from '@/lib/accountFormat.ts';
 import { buildAad, decryptField, encryptField } from '@/lib/vaultCrypto.ts';
 import { getDek } from '@/lib/vaultSession.ts';
-import type { AccountAuthorizationType, AccountDetailType, AccountSecretsType, TotpPayloadType } from '@/lib/types.ts';
+import type { AccountDetailType, AccountSecretsType, TotpPayloadType } from '@/lib/types.ts';
 
 /**
  * 添加 / 编辑账号弹窗（PRD §10.2 / §10.3 / §9.7）：四段表单（基础信息 / 两步验证 /
@@ -87,6 +93,13 @@ type InitialValuesType = {
 /** 归一化用户输入的 Base32 secret：去空白与结尾 `=`，保存统一形态便于详情页直接参与计算 */
 const normalizeSecret = (value: string): string => value.replace(/\s+/g, '').replace(/=+$/, '');
 
+/** 本地当天日期（YYYY-MM-DD）：新增授权内部仍写当天（R50：界面不再展示授权日期） */
+const todayISO = () => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
+
 /** 弹窗分段标题（PRD §10.2 四段表单，R30：标题带图标） */
 const DialogSection = ({
   icon,
@@ -122,7 +135,17 @@ export const AccountDialog = observer(
     /** 解密失败的分段警告：字段留空可重填，不阻断打开（PRD §10.6 文案） */
     const [decryptWarning, setDecryptWarning] = useState<string | null>(null);
     const [initial, setInitial] = useState<InitialValuesType | null>(null);
-    const [authorizations, setAuthorizations] = useState<AccountAuthorizationType[]>([]);
+    /** 授权关系草稿：新建与编辑共用，随「保存账号」一起提交（R30） */
+    const [authorizationDrafts, setAuthorizationDrafts] = useState<AuthorizationDraftType[]>([]);
+    /** 授权行就地校验错误，按草稿 key 保存 */
+    const [authorizationErrors, setAuthorizationErrors] = useState<Record<string, string | null>>({});
+    /** 详情载入时的授权 id 快照：保存时据此找出被删除的行 */
+    const initialAuthorizationIdsRef = useRef<number[]>([]);
+    /**
+     * 新建流程中已落库的账号 id：账号创建成功但授权同步失败时保留弹窗，
+     * 重试必须走「更新」而不是再建一个账号。
+     */
+    const createdAccountIdRef = useRef<number | null>(null);
     /**
      * 最近一次由平台自动填入的登录地址（R52）：null 表示当前地址不是自动值
      * （用户手改过 / 编辑态回显 / 换到未知平台）。只用于「切换平台时能否覆盖」的判断，
@@ -167,7 +190,10 @@ export const AccountDialog = observer(
       setErrors(EMPTY_ERRORS);
       setDecryptWarning(null);
       setInitial(null);
-      setAuthorizations([]);
+      setAuthorizationDrafts([]);
+      setAuthorizationErrors({});
+      initialAuthorizationIdsRef.current = [];
+      createdAccountIdRef.current = null;
       autoLoginUrlRef.current = null;
     }, []);
 
@@ -184,7 +210,9 @@ export const AccountDialog = observer(
         totpSecret: '',
         notes: '',
       });
-      setAuthorizations(detail.authorizations ?? []);
+      const loadedAuthorizations = detail.authorizations ?? [];
+      setAuthorizationDrafts(loadedAuthorizations.map(toAuthorizationDraft));
+      initialAuthorizationIdsRef.current = loadedAuthorizations.map((item) => item.id);
 
       const secrets = detail.secrets;
       const dek = getDek();
@@ -290,16 +318,52 @@ export const AccountDialog = observer(
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open, accountId]);
 
-    /** 授权写操作后只重拉授权列表，不碰表单：用户可能正在改其他字段，保存时以表单为准 */
-    const reloadAuthorizations = useCallback(async () => {
-      if (accountId === null) {
-        return;
+    /**
+     * 授权草稿的增删改：只动草稿，写库统一在 handleSubmit 里按 diff 同步。
+     * 更新站点时顺手清掉该行的必填错误，避免改了但错误还挂着。
+     */
+    const handleAddDraft = useCallback(() => {
+      setAuthorizationDrafts((previous) => [...previous, createEmptyAuthorizationDraft()]);
+    }, []);
+
+    const handleUpdateDraft = useCallback((key: string, patch: AuthorizationDraftPatchType) => {
+      setAuthorizationDrafts((previous) =>
+        previous.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft))
+      );
+      if (patch.service !== undefined) {
+        setAuthorizationErrors((previous) => (previous[key] ? { ...previous, [key]: null } : previous));
       }
-      const detail = await store.fetchAccountDetail(accountId);
-      if (detail) {
-        setAuthorizations(detail.authorizations ?? []);
-      }
-    }, [store, accountId]);
+    }, []);
+
+    const handleRemoveDraft = useCallback((key: string) => {
+      setAuthorizationDrafts((previous) => previous.filter((draft) => draft.key !== key));
+      setAuthorizationErrors((previous) => {
+        if (!(key in previous)) {
+          return previous;
+        }
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+    }, []);
+
+    /**
+     * 授权同步失败后的兜底：按详情重拉授权并替换草稿。
+     * 目的是把「已经写成功的行」换成带真实 id 的状态，重试时走 PATCH 而不是再次 POST，
+     * 避免同一行被重复创建。
+     */
+    const reloadAuthorizationDrafts = useCallback(
+      async (targetAccountId: number) => {
+        const detail = await store.fetchAccountDetail(targetAccountId);
+        if (!detail) {
+          return;
+        }
+        const loaded = detail.authorizations ?? [];
+        setAuthorizationDrafts(loaded.map(toAuthorizationDraft));
+        initialAuthorizationIdsRef.current = loaded.map((item) => item.id);
+      },
+      [store]
+    );
 
     /**
      * TOTP 明文载荷：issuer 固定取平台名（R36：用户不再单独填写发行方），
@@ -415,9 +479,19 @@ export const AccountDialog = observer(
             : null,
       };
 
+      const nextDraftErrors: Record<string, string | null> = {};
+      for (const draft of authorizationDrafts) {
+        nextDraftErrors[draft.key] = draft.service.trim() ? null : '站点不能为空';
+      }
+
       setErrors(nextErrors);
-      return Object.values(nextErrors).every((message) => message === null);
-    }, [form.name, form.platform, form.identifier, form.totpSecret]);
+      setAuthorizationErrors(nextDraftErrors);
+
+      return (
+        Object.values(nextErrors).every((message) => message === null) &&
+        Object.values(nextDraftErrors).every((message) => message === null)
+      );
+    }, [form.name, form.platform, form.identifier, form.totpSecret, authorizationDrafts]);
 
     const handleSubmit = async () => {
       if (busy) {
@@ -444,7 +518,80 @@ export const AccountDialog = observer(
           login_url: form.loginUrl.trim(),
         };
 
-        if (isEdit && accountId !== null) {
+        const buildAuthorizationPayload = (draft: AuthorizationDraftType) => ({
+          service: draft.service.trim(),
+          identifier: draft.identifier.trim() || null,
+          note: draft.note.trim() || null,
+          linked_account_id: draft.linkedAccountId,
+        });
+
+        /**
+         * 同步授权行：已有行 PATCH、新行 POST、被删行删除。
+         *
+         * 逐条写而不是并行：任一步失败就停下，`working` 里已记录成功新建行的真实 id，
+         * 重试时这些行走 PATCH，不会重复 POST 出两条相同的授权。
+         */
+        const syncAuthorizations = async (targetAccountId: number): Promise<boolean> => {
+          const working = authorizationDrafts.map((draft) => ({ ...draft }));
+
+          for (let index = 0; index < working.length; index += 1) {
+            const draft = working[index];
+            if (draft.id === null) {
+              const created = await store.createAuthorization({
+                account_id: targetAccountId,
+                ...buildAuthorizationPayload(draft),
+                // 授权日期已从界面移除（R50），内部仍写当天保持排序与旧数据兼容
+                granted_at: todayISO(),
+              });
+              if (!created) {
+                setAuthorizationDrafts(working);
+                return false;
+              }
+              working[index] = { ...draft, id: created.id };
+              setAuthorizationDrafts(working);
+            } else {
+              const ok = await store.updateAuthorization(draft.id, buildAuthorizationPayload(draft));
+              if (!ok) {
+                setAuthorizationDrafts(working);
+                return false;
+              }
+            }
+          }
+
+          // 被删行 = 载入详情时存在、当前草稿里已不存在的授权 id
+          const keptIds = new Set(working.filter((draft) => draft.id !== null).map((draft) => draft.id as number));
+          const removedIds = initialAuthorizationIdsRef.current.filter((id) => !keptIds.has(id));
+          if (removedIds.length > 0) {
+            const ok = await store.deleteAuthorization(removedIds);
+            if (!ok) {
+              setAuthorizationDrafts(working);
+              return false;
+            }
+          }
+
+          return true;
+        };
+
+        let targetId = accountId ?? createdAccountIdRef.current;
+
+        if (targetId === null) {
+          // 新建：先落元数据拿到 id，再按真实 id 补密文（AAD 绑定账号 id），最后写授权行
+          const created = await store.createAccount(metadata);
+          // 创建失败保持打开，避免用户重复点击产生第二个账号
+          if (!created) {
+            return;
+          }
+          createdAccountIdRef.current = created.id;
+          targetId = created.id;
+
+          const secrets = await buildCreateSecrets(dek, created.id);
+          if (secrets) {
+            // 密文补写失败不阻断授权同步：账号已创建，用户可从列表重新进入编辑补填；
+            // 跳过成功提示——这一步是创建流程的延续，再弹一次「更新成功」只会让人困惑
+            await store.updateAccount(created.id, { secrets }, true);
+          }
+        } else if (accountId !== null) {
+          // 编辑：只提交真正改过的密文字段（PATCH 部分更新）
           const secrets = await buildEditSecrets(dek, accountId);
           const ok = await store.updateAccount(accountId, secrets ? { ...metadata, secrets } : metadata);
           // 失败时保持弹窗打开：store 已按后端 message toast，用户改完可直接重试
@@ -452,17 +599,19 @@ export const AccountDialog = observer(
             return;
           }
         } else {
-          const created = await store.createAccount(metadata);
-          // 创建失败同样保持打开，避免用户重复点击产生第二个账号
-          if (!created) {
+          // 新建已成功、但后续密文或授权同步失败后的重试：走更新，绝不重复创建账号
+          const secrets = await buildCreateSecrets(dek, targetId);
+          const ok = await store.updateAccount(targetId, secrets ? { ...metadata, secrets } : metadata, true);
+          if (!ok) {
             return;
           }
-          const secrets = await buildCreateSecrets(dek, created.id);
-          if (secrets) {
-            // 密文补写失败不阻断关闭：账号已创建，用户可从列表重新进入编辑补填；
-            // 跳过成功提示——这一步是创建流程的延续，再弹一次「更新成功」只会让人困惑
-            await store.updateAccount(created.id, { secrets }, true);
-          }
+        }
+
+        const synced = await syncAuthorizations(targetId);
+        if (!synced) {
+          // 任一授权写失败：保持弹窗打开，并按详情重拉授权（已成功的行换成真实 id）
+          await reloadAuthorizationDrafts(targetId);
+          return;
         }
 
         onOpenChange(false);
@@ -509,11 +658,15 @@ export const AccountDialog = observer(
                 <TotpFields values={form} onChange={updateField} errors={errors} disabled={busy} />
               </DialogSection>
 
-              <DialogSection icon={<Share2 />} title="授权关系" hint={isEdit ? undefined : '保存后可在详情页管理'}>
-                <AuthorizationFields
-                  accountId={accountId}
-                  authorizations={authorizations}
-                  onRefresh={reloadAuthorizations}
+              <DialogSection icon={<Share2 />} title="授权关系" hint="随「保存账号」一起提交">
+                <AuthorizationDraftList
+                  drafts={authorizationDrafts}
+                  errors={authorizationErrors}
+                  excludeAccountId={accountId}
+                  disabled={busy}
+                  onAdd={handleAddDraft}
+                  onUpdate={handleUpdateDraft}
+                  onRemove={handleRemoveDraft}
                 />
               </DialogSection>
 

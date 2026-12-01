@@ -12,9 +12,7 @@ import {
   ComboboxList,
 } from '@/components/ui/combobox.tsx';
 import { AccountFormField } from '@/components/Account/AccountFormField.tsx';
-import { AuthorizationList } from '@/components/Account/AuthorizationList.tsx';
 import { generatePassword } from '@/lib/vaultCrypto.ts';
-import type { AccountAuthorizationType } from '@/lib/types.ts';
 
 /**
  * 账号弹窗（AccountDialog）的四段表单字段（PRD §10.2）。
@@ -343,35 +341,3 @@ export const NotesField = ({
     />
   </AccountFormField>
 );
-
-/**
- * 第三段：授权关系（PRD §10.2）。
- *
- * 新建与编辑采用不同形态是有意的：授权写接口要求 account_id 必填（后端
- * AccountPayload::requiredAuthorizationAccountId），而新建时 id 要等服务端插入后
- * 才知道。与其在弹窗里自建未提交草稿（前端要维护两份授权状态、保存顺序也变得隐式），
- * 不如保存成功后引导到详情页的「授权关系」区添加——与后端契约一致，逻辑也简单。
- * 编辑态直接复用详情页同一套 AuthorizationList：增 / 改 / 删授权的行为完全一致，
- * 不做第二份实现。
- */
-export const AuthorizationFields = ({
-  accountId,
-  authorizations,
-  onRefresh,
-}: {
-  /** 编辑态的账号 id；null = 新建态（账号尚未落库） */
-  accountId: number | null;
-  authorizations: AccountAuthorizationType[];
-  /** 授权写操作后重拉授权列表（只更新授权，不动弹窗里正在编辑的表单字段） */
-  onRefresh: () => Promise<void>;
-}) => {
-  if (accountId === null) {
-    return (
-      <div className="text-muted-foreground rounded-md border border-dashed px-3 py-4 text-center text-xs">
-        授权关系（站点、站点账号、关联账号）保存成功后，可在详情页「授权关系」区添加
-      </div>
-    );
-  }
-
-  return <AuthorizationList authorizations={authorizations} accountId={accountId} onRefresh={onRefresh} />;
-};

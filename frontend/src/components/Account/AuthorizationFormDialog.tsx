@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input.tsx';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { AccountFormField } from '@/components/Account/AccountFormField.tsx';
+import { LinkedAccountPicker } from '@/components/Account/LinkedAccountPicker.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import type { AccountAuthorizationStatusType, AccountAuthorizationType, AuthorizationInputType } from '@/lib/types.ts';
 
@@ -20,16 +21,19 @@ type AuthorizationFormDialogProps = {
   onSubmitted: () => void | Promise<void>;
 };
 
-/** 今天的日期（YYYY-MM-DD）：新增授权默认当天，与后端缺省值保持一致 */
-const todayISO = () => new Date().toISOString().slice(0, 10);
-
-/** Radix Select 不允许空字符串 value，「不关联」用哨兵值表示 */
-const NO_LINKED_VALUE = 'none';
+/** 新增授权内部仍写当天（R50：界面已不展示授权日期；编辑时不传，保留原日期） */
+const todayISO = () => {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+};
 
 /**
- * 新增 / 编辑授权弹窗（PRD §9.8 / §10.3 / §10.4）：站点、站点账号标识、备注、关联账号、
- * 状态、授权日期。新增与编辑复用同一弹窗——两边的字段与校验完全一致，拆成两个弹窗
- * 只会让校验逻辑复制两份。
+ * 新增 / 编辑授权弹窗（PRD §9.8 / §10.3 / §10.4）：站点、站点账号标识、备注、关联账号、状态。
+ * 新增与编辑复用同一弹窗——两边的字段与校验完全一致，拆成两个弹窗只会让校验逻辑复制两份。
+ *
+ * R50：授权日期字段已移除，新增时由服务端 / store 写入当天日期，界面不再出现；
+ * R45：关联账号改用「触发按钮 + 选择弹窗」，不再用行内下拉。
  */
 export const AuthorizationFormDialog = observer(
   ({ open, onOpenChange, accountId, authorization, onSubmitted }: AuthorizationFormDialogProps) => {
@@ -39,13 +43,12 @@ export const AuthorizationFormDialog = observer(
     const [service, setService] = useState('');
     const [identifier, setIdentifier] = useState('');
     const [note, setNote] = useState('');
-    const [linkedAccountId, setLinkedAccountId] = useState<string>(NO_LINKED_VALUE);
+    const [linkedAccountId, setLinkedAccountId] = useState<number | null>(null);
     const [status, setStatus] = useState<AccountAuthorizationStatusType>('active');
-    const [grantedAt, setGrantedAt] = useState(todayISO);
     const [serviceError, setServiceError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    // 每次打开都按初始值重置：新增回到空表单 + 今天，编辑载入该行现值
+    // 每次打开都按初始值重置：新增回到空表单，编辑载入该行现值
     useEffect(() => {
       if (!open) {
         return;
@@ -53,15 +56,10 @@ export const AuthorizationFormDialog = observer(
       setService(authorization?.service ?? '');
       setIdentifier(authorization?.identifier ?? '');
       setNote(authorization?.note ?? '');
-      setLinkedAccountId(authorization?.linked_account_id ? String(authorization.linked_account_id) : NO_LINKED_VALUE);
+      setLinkedAccountId(authorization?.linked_account_id ?? null);
       setStatus(authorization?.status ?? 'active');
-      setGrantedAt(authorization?.granted_at ? authorization.granted_at.slice(0, 10) : todayISO());
       setServiceError(null);
     }, [open, authorization]);
-
-    // 关联账号下拉排除自身：授权指向自己没有「换个账号登录」的语义，后端同样有
-    // 自环校验，前端先拦可以减少一次无效请求与困惑的错误提示
-    const linkedOptions = store.accounts.filter((item) => item.id !== accountId);
 
     const handleSubmit = async () => {
       if (submitting) {
@@ -78,9 +76,10 @@ export const AuthorizationFormDialog = observer(
         service: trimmedService,
         identifier: identifier.trim() || null,
         note: note.trim() || null,
-        linked_account_id: linkedAccountId === NO_LINKED_VALUE ? null : Number(linkedAccountId),
+        linked_account_id: linkedAccountId,
         status,
-        granted_at: grantedAt || null,
+        // 新增时显式写当天；编辑时不传，PATCH 语义保留原授权日期（R50）
+        ...(authorization ? {} : { granted_at: todayISO() }),
       };
 
       setSubmitting(true);
@@ -143,24 +142,14 @@ export const AuthorizationFormDialog = observer(
               />
             </AccountFormField>
 
-            <AccountFormField label="关联账号" htmlFor="authorization-linked">
-              <Select
+            <AccountFormField label="关联账号" htmlFor="authorization-linked" className="sm:col-span-2">
+              <LinkedAccountPicker
+                id="authorization-linked"
                 value={linkedAccountId}
-                onValueChange={setLinkedAccountId}
-                disabled={submitting || linkedOptions.length === 0}
-              >
-                <SelectTrigger id="authorization-linked" className="w-full">
-                  <SelectValue placeholder="选择关联账号" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_LINKED_VALUE}>不关联</SelectItem>
-                  {linkedOptions.map((item) => (
-                    <SelectItem key={item.id} value={String(item.id)}>
-                      {item.name} · {item.platform}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChange={setLinkedAccountId}
+                excludeAccountId={accountId}
+                disabled={submitting}
+              />
             </AccountFormField>
 
             <AccountFormField label="状态" htmlFor="authorization-status">
@@ -177,16 +166,6 @@ export const AuthorizationFormDialog = observer(
                   <SelectItem value="revoked">已失效</SelectItem>
                 </SelectContent>
               </Select>
-            </AccountFormField>
-
-            <AccountFormField label="授权日期" htmlFor="authorization-granted-at" hint="默认今天">
-              <Input
-                id="authorization-granted-at"
-                type="date"
-                value={grantedAt}
-                onChange={(event) => setGrantedAt(event.target.value)}
-                disabled={submitting}
-              />
             </AccountFormField>
           </div>
 

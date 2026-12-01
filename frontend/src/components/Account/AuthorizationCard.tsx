@@ -1,7 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import { AuthorizationStatusBadge } from '@/components/Account/AccountBadges.tsx';
 import { DeleteDialog } from '@/components/Table/Controls/DeleteDialog.tsx';
-import { formatAccountDate } from '@/lib/accountFormat.ts';
 import type { AccountAuthorizationType } from '@/lib/types.ts';
 
 type AuthorizationCardProps = {
@@ -17,9 +16,10 @@ type AuthorizationCardProps = {
 };
 
 /**
- * 授权双列紧凑卡片（PRD §9.8 / §10.4）：站点、站点账号、备注、授权日期、状态徽章、
+ * 授权双列紧凑卡片（PRD §9.8 / §10.4）：站点、站点账号、备注、状态徽章、
  * 关联账号入口。整卡点击打开详情弹窗；删除按钮 hover 显现，且必须阻止冒泡——
  * 否则点击删除会先触发卡片的「打开详情」，确认框与详情弹窗叠在一起。
+ * R50：授权日期已不再展示。
  */
 export const AuthorizationCard = ({
   authorization,
@@ -75,10 +75,9 @@ export const AuthorizationCard = ({
         </span>
       ) : null}
 
-      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-        <span className="text-muted-foreground shrink-0">{formatAccountDate(authorization.granted_at)}</span>
-        {linkedID ? (
-          linkedAccountName ? (
+      {linkedID ? (
+        <div className="mt-1 flex items-center justify-end gap-2 text-[11px]">
+          {linkedAccountName ? (
             <button
               type="button"
               className="text-primary min-w-0 truncate underline underline-offset-2"
@@ -95,9 +94,9 @@ export const AuthorizationCard = ({
             <span className="text-muted-foreground shrink-0" title="关联的账号已被删除">
               账号已删除
             </span>
-          )
-        ) : null}
-      </div>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 };

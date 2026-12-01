@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
@@ -19,7 +19,7 @@ import type { AccountDetailType } from '@/lib/types.ts';
 /**
  * `/accounts/:accountID` 账号详情页（PRD §5.2 / §10.4）。
  *
- * 结构：头部（徽章 + 操作）→ 主内容两栏（凭据 / 授权关系 / 备注 + 右栏基本信息 / 账号状态），
+ * 结构：头部（徽章 + 操作）→ 主内容两栏（凭据 / 备注 / 授权关系 + 右栏基本信息 / 账号状态），
  * ≥1024px 主栏 2fr + 侧栏 1fr，<1024px 单列（PRD §10.7）。
  *
  * 解锁与加载顺序（task8 观察项）：**锁定态不拉详情**——密文接口在锁定态没有意义，
@@ -40,6 +40,8 @@ export const AccountDetail = observer(() => {
   const [loadFailed, setLoadFailed] = useState(false);
   /** 编辑弹窗开关：详情页已持有数据，弹窗直接复用，保存后统一重拉详情 */
   const [editOpen, setEditOpen] = useState(false);
+  /** 详情滚动容器：内联操作（备注编辑 / 显示密码）不重挂页面，保持 scrollTop 不变（R62） */
+  const scrollRef = useRef<HTMLDivElement>(null);
 
   /** 拉取详情（元数据 + 密文 + 授权关系）；解密发生在组件内按需进行，store 只搬运密文 */
   const loadDetail = useCallback(async () => {
@@ -52,6 +54,13 @@ export const AccountDetail = observer(() => {
     setLoadFailed(result === null);
   }, [store, accountID, validID]);
 
+  // 切换账号详情（路由参数变化）时回到顶部，并清掉上一个账号的详情避免旧内容闪现
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+    setDetail(null);
+    setLoadFailed(false);
+  }, [accountID]);
+
   // 解锁判断放在 fetch 之前：锁定态（含自动锁定回落）一律不请求详情接口
   useEffect(() => {
     if (!vault.unlocked) {
@@ -62,6 +71,18 @@ export const AccountDetail = observer(() => {
 
   // 详情未加载时 id 传 0：此时所有解密入口都不会被渲染触发，仅占位保持 hook 顺序稳定
   const secretActions = useAccountSecretDecrypt(detail?.id ?? 0, detail?.secrets);
+
+  /**
+   * 备注内联保存成功：先同步解密缓存中的最新明文，再刷新详情拿新的 updated_at。
+   * 刷新全程 detail 不为 null，因此不会出现整页骨架、详情滚动位置也不会回弹（R62）。
+   */
+  const handleNotesSaved = useCallback(
+    async (notes: string) => {
+      secretActions.notesSaved(notes);
+      await loadDetail();
+    },
+    [secretActions, loadDetail]
+  );
 
   const handleDelete = useCallback(async () => {
     if (!detail) {
@@ -88,7 +109,7 @@ export const AccountDetail = observer(() => {
   }
 
   return (
-    <div className="no-scrollbar h-full overflow-y-auto p-5">
+    <div ref={scrollRef} className="no-scrollbar h-full overflow-y-auto p-5">
       <div className="mb-4 flex items-center gap-2">
         <SidebarToggler />
         <button
@@ -129,13 +150,16 @@ export const AccountDetail = observer(() => {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="flex flex-col gap-4 lg:col-span-2">
               <AccountCredentials account={detail} secretActions={secretActions} />
-              <AuthorizationList authorizations={detail.authorizations} accountId={detail.id} onRefresh={loadDetail} />
+              {/* R57：备注是更常看的信息，主列顺序改为 备注 → 授权关系 */}
               <AccountNotesCard
+                accountId={detail.id}
                 notes={secretActions.notes}
                 pending={secretActions.notesPending}
                 error={secretActions.notesError}
                 loadNotes={secretActions.loadNotes}
+                onSaved={handleNotesSaved}
               />
+              <AuthorizationList authorizations={detail.authorizations} accountId={detail.id} onRefresh={loadDetail} />
             </div>
             <AccountInfoPanel account={detail} />
           </div>

@@ -1,7 +1,7 @@
 /**
  * 账号库详情页的纯格式化 helper（PRD §10.4 / §10.5）。
  *
- * 只放「数据 → 展示文本」的纯函数：相对时间、密码年龄、待处理判定；
+ * 只放「数据 → 展示文本」的纯函数：相对时间、密码年龄；
  * 组件不直接写底层逻辑，便于复用与单独验证（dev-spec §9.7）。
  *
  * 时区说明：后端时间文本是 `Y-m-d H:i:s`（服务器本地时间，个人自托管部署通常与
@@ -11,7 +11,10 @@
 
 import type { AccountType } from '@/lib/types.ts';
 
-/** 密码超过该天数未修改即视为「待处理」（PRD §10.4：超过 365 天未改） */
+/**
+ * 密码超过该天数未修改即在「账号状态」提示尽快更换（R58 移除「待处理」徽章后仅保留状态提示）；
+ * 数值对齐 PRD §10.4：超过 365 天未改。
+ */
 export const PASSWORD_STALE_DAYS = 365;
 
 const MINUTE_MS = 60_000;
@@ -69,18 +72,6 @@ export const passwordAgeDays = (account: AccountType): number | null => {
     return null;
   }
   return Math.max(0, Math.floor((Date.now() - date.getTime()) / DAY_MS));
-};
-
-/**
- * 是否「待处理」（PRD §10.4）：未开 2FA，或密码超过 365 天未修改。
- * 没有密码密文的账号（第三方登录）不参与密码陈旧判定——它本来就没有密码可改。
- */
-export const isAccountPending = (account: AccountType): boolean => {
-  if (!account.secrets?.totp) {
-    return true;
-  }
-  const ageDays = passwordAgeDays(account);
-  return ageDays !== null && ageDays > PASSWORD_STALE_DAYS;
 };
 
 /**

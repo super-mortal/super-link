@@ -41,7 +41,6 @@ export const AccountInfoPanel = ({ account }: { account: AccountDetailType }) =>
         </CardHeader>
         <CardContent className="flex flex-col gap-2 text-[13px]">
           <InfoRow label="平台">{account.platform}</InfoRow>
-          <InfoRow label="分组">{account.group ?? '未分组'}</InfoRow>
           <InfoRow label="登录地址">
             {account.login_url ? (
               <a

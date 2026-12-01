@@ -1,9 +1,9 @@
 import { Copy, KeyRound, Lock, Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { DeleteDialog } from '@/components/Table/Controls/DeleteDialog.tsx';
-import { PendingBadge, PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
+import { PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
 import { ACCOUNT_DELETE_HINT } from '@/components/Account/accountMessages.ts';
-import { isAccountPending } from '@/lib/accountFormat.ts';
 import { copySecret } from '@/lib/copySecret.ts';
 import type { AccountDetailType } from '@/lib/types.ts';
 
@@ -17,8 +17,9 @@ type AccountDetailHeaderProps = {
 };
 
 /**
- * 详情页头部（PRD §10.4）：名称、平台 / 2FA / 待处理徽章，
- * 账号标识 · 分组 · 授权数量一行，以及复制账号、复制密码、编辑、锁定、删除操作。
+ * 详情页头部（PRD §10.4）：平台头像 + 名称、平台 / 2FA 徽章，
+ * 账号标识 · 授权数量一行，以及复制账号、复制密码、编辑、锁定、删除操作。
+ * R51：不再展示分组文本；R58：不再展示「待处理」徽章。
  * <640px 时操作按钮只留图标（title 兜底说明，PRD §10.7）。
  */
 export const AccountDetailHeader = ({
@@ -31,16 +32,14 @@ export const AccountDetailHeader = ({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
+        <AccountAvatar platform={account.platform} />
         <h1 className="min-w-0 text-xl font-semibold break-all">{account.name}</h1>
         <PlatformBadge platform={account.platform} />
         <TotpBadge enabled={Boolean(account.secrets?.totp)} />
-        {isAccountPending(account) && <PendingBadge />}
       </div>
 
       <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
         <span className="break-all">{account.identifier}</span>
-        <span aria-hidden="true">·</span>
-        <span>{account.group ?? '未分组'}</span>
         <span aria-hidden="true">·</span>
         <span>授权 {account.authorizations.length} 条</span>
       </p>

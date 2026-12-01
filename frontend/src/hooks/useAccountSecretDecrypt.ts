@@ -83,6 +83,8 @@ export type AccountSecretActionsType = {
   notesPending: boolean;
   notesError: string | null;
   loadNotes: () => Promise<void>;
+  /** 备注保存成功：写入最新明文并覆盖解密缓存，避免 60 秒缓存把刚保存前的旧内容读回来 */
+  notesSaved: (value: string) => void;
 };
 
 /**
@@ -228,6 +230,18 @@ export const useAccountSecretDecrypt = (
     setNotesError(result.message);
   }, [accountId, secrets]);
 
+  /**
+   * 备注保存成功后的同步：局部编辑不重拉整页，展示值要立即生效；
+   * 同时覆盖 60 秒解密缓存——否则详情刷新触发 loadNotes 时会把保存前的旧明文读回来。
+   */
+  const notesSaved = useCallback(
+    (value: string) => {
+      setNotes(value);
+      cacheSecret(secretCacheKey(accountId, 'notes'), value);
+    },
+    [accountId]
+  );
+
   return {
     password,
     passwordVisible,
@@ -245,5 +259,6 @@ export const useAccountSecretDecrypt = (
     notesPending,
     notesError,
     loadNotes,
+    notesSaved,
   };
 };

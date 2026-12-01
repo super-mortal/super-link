@@ -2,6 +2,7 @@ import type { Row } from '@tanstack/react-table';
 import type { ModuleItemType } from '@/lib/modules.ts';
 import type { AccountType } from '@/lib/types.ts';
 import { PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
 import { CopySecretButton, PasswordMask, RevealSecretButton } from '@/components/Account/SecretButtons.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
 
@@ -49,9 +50,19 @@ export const AccountPasswordCell = ({ row }: { row: Row<ModuleItemType> }) => {
   );
 };
 
-export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => (
-  <TotpBadge enabled={Boolean(accountOf(row.original).secrets?.totp)} />
-);
+/**
+ * 2FA 列（R43）：已配置 TOTP 时直接展示紧凑动态码（解密 / 计时复用 `AccountTotpCode`），
+ * 未配置时只显示「2FA 未开启」状态徽章；列表 / 表格只在解锁态渲染，锁定态不会出现动态码。
+ */
+export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => {
+  const account = accountOf(row.original);
+
+  return account.secrets?.totp ? (
+    <AccountTotpCode accountId={account.id} secrets={account.secrets} variant="compact" />
+  ) : (
+    <TotpBadge enabled={false} />
+  );
+};
 
 /**
  * 授权数列：列表接口不返回授权条数（授权关系只存在于详情，PRD §8.2），

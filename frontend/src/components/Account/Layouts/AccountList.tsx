@@ -6,7 +6,9 @@ import { ModuleCardActions, useModuleItemOpen } from '@/components/Table/Fields/
 import { formatCardDate } from '@/components/Table/Fields/moduleItem.ts';
 import type { ModuleLayoutProps } from '@/components/Table/Layouts/layoutTypes.ts';
 import { CredentialRow } from '@/components/Account/CredentialRow.tsx';
-import { EncryptedNotesHint, PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { EncryptedNotesHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
+import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
 import type { AccountType } from '@/lib/types.ts';
 
@@ -14,7 +16,9 @@ import type { AccountType } from '@/lib/types.ts';
  * 账号库列表布局（PRD §9.3 / §9.4）。
  *
  * 与书签 `ListLayout` 同构：复选框左侧垂直居中、操作按钮右上角、整行点击进详情；
- * 差异只在内容区——「账号标识 + 密码」合并行、平台徽章、2FA 徽章、备注加密提示。
+ * 差异只在内容区——「账号标识 + 密码」合并行、平台头像、2FA 动态码、备注加密提示。
+ * 平台由标题左侧的头像表达、不再渲染平台文字徽章（R41），头像与卡片 / 详情 / 侧栏色点同源；
+ * 已开启 2FA 直接展示紧凑动态码，未开启只显示状态徽章（R43）。
  * 每个区块由 `visibleFields` 门控，隐藏时不渲染也不占位。
  */
 export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
@@ -36,6 +40,8 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showPassword = visible.has('password') && Boolean(account.secrets?.password);
         const showNotes = visible.has('notes') && Boolean(account.secrets?.notes);
         const showTotp = visible.has('totp');
+        // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
+        const hasTotp = Boolean(account.secrets?.totp);
 
         return (
           <div key={account.id} className="onhover-container relative">
@@ -45,11 +51,11 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
               onClick={() => openItem(account)}
             >
               <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5 text-left">
-                <div className="flex flex-wrap items-center gap-1.5 pr-20">
+                <div className="flex items-center gap-2 pr-20">
+                  {showPlatform && <AccountAvatar platform={account.platform} />}
                   <h4 className="min-w-0 truncate font-semibold tracking-tight" title={account.name}>
                     {account.name}
                   </h4>
-                  {showPlatform && <PlatformBadge platform={account.platform} />}
                 </div>
 
                 {(showIdentifier || showPassword) && (
@@ -69,7 +75,13 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
                   <span>
                     {moduleConfig.dateLabel}：{formatCardDate(moduleConfig.dateOf(account))}
                   </span>
-                  {showTotp && <TotpBadge enabled={Boolean(account.secrets?.totp)} />}
+                  {/* 已开启 2FA 直接展示紧凑动态码（与卡片 / 表格共用一份计时与格式化）；未开启只显示状态 */}
+                  {showTotp &&
+                    (hasTotp ? (
+                      <AccountTotpCode accountId={account.id} secrets={account.secrets} variant="compact" />
+                    ) : (
+                      <TotpBadge enabled={false} />
+                    ))}
                 </div>
               </div>
             </div>

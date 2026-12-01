@@ -45,7 +45,8 @@ export const ACCOUNT_FIELD_COLUMNS: Record<string, ColumnDef<ModuleItemType>> = 
     id: 'totp',
     enableSorting: false,
     enableHiding: true,
-    meta: { class: 'min-w-[130px]' },
+    // 2FA 列改为动态码（码 + 剩余秒数 + 复制），宽度按紧凑内联形态留足（R43）
+    meta: { class: 'min-w-[160px]' },
     cell: ({ row }) => <AccountTotpCell row={row} />,
   },
   authorizations: {

@@ -10,14 +10,20 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { Input } from '@/components/ui/input.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { VaultStoreContext } from '@/store/storeContext.ts';
-import { MIN_MASTER_PASSWORD_LENGTH } from '@/lib/vaultConstants.ts';
+import { MASTER_PASSWORD_LETTER_PATTERN, MIN_MASTER_PASSWORD_LENGTH } from '@/lib/vaultConstants.ts';
 
 const formSchema = z
   .object({
     currentPassword: z.string().min(1, { message: '请输入当前主密码' }),
-    newPassword: z.string().min(MIN_MASTER_PASSWORD_LENGTH, {
-      message: `新主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`,
-    }),
+    // 与首次设置同口径：长度 ≥ 8 且含至少 1 个英文字母，错误文案按「新主密码…」区分（R21）
+    newPassword: z
+      .string()
+      .min(MIN_MASTER_PASSWORD_LENGTH, {
+        message: `新主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`,
+      })
+      .refine((value) => MASTER_PASSWORD_LETTER_PATTERN.test(value), {
+        message: '新主密码需包含至少 1 个英文字母',
+      }),
     confirmPassword: z.string().min(1, { message: '请再次输入新主密码' }),
   })
   .refine((data) => data.newPassword === data.confirmPassword, {

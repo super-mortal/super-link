@@ -47,8 +47,15 @@ export const DEK_BYTES = 32;
 /** AES-GCM nonce 长度：12 字节是 GCM 的推荐值，兼顾安全与性能 */
 export const GCM_IV_BYTES = 12;
 
-/** 主密码最小长度（PRD §7.1） */
-export const MIN_MASTER_PASSWORD_LENGTH = 12;
+/** 主密码最小长度（PRD §7.1 / refinements-v0.1.3 R21：由 12 位放宽为 8 位） */
+export const MIN_MASTER_PASSWORD_LENGTH = 8;
+
+/**
+ * 主密码必须包含的英文字母正则（refinements-v0.1.3 R21）。
+ * 表单校验与 vaultStore 兜底守卫共用同一份，避免两处各写一条规则后口径漂移；
+ * 字母计入总长度，不再额外要求长度以外的字符类型。
+ */
+export const MASTER_PASSWORD_LETTER_PATTERN = /[A-Za-z]/;
 
 /**
  * 非安全上下文（HTTP 访问）下设置主密码的阻塞说明（refinements-v0.1.2 §4.3）。

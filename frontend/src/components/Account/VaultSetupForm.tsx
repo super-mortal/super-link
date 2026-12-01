@@ -16,7 +16,11 @@ import {
   FormMessage,
 } from '@/components/ui/form.tsx';
 import { VaultStoreContext } from '@/store/storeContext.ts';
-import { MIN_MASTER_PASSWORD_LENGTH, VAULT_INSECURE_CONTEXT_MESSAGE } from '@/lib/vaultConstants.ts';
+import {
+  MASTER_PASSWORD_LETTER_PATTERN,
+  MIN_MASTER_PASSWORD_LENGTH,
+  VAULT_INSECURE_CONTEXT_MESSAGE,
+} from '@/lib/vaultConstants.ts';
 import { isVaultCryptoAvailable } from '@/lib/vaultCrypto.ts';
 import { SecureContextWarning } from '@/components/Account/SecureContextWarning.tsx';
 
@@ -28,9 +32,15 @@ import { SecureContextWarning } from '@/components/Account/SecureContextWarning.
  */
 const setupSchema = z
   .object({
-    password: z.string().min(MIN_MASTER_PASSWORD_LENGTH, {
-      message: `主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`,
-    }),
+    // 长度与字母两条规则分开校验，保证错误文案可区分（refinements-v0.1.3 R21）
+    password: z
+      .string()
+      .min(MIN_MASTER_PASSWORD_LENGTH, {
+        message: `主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`,
+      })
+      .refine((value) => MASTER_PASSWORD_LETTER_PATTERN.test(value), {
+        message: '主密码需包含至少 1 个英文字母',
+      }),
     confirm: z.string(),
   })
   .refine((values) => values.password === values.confirm, {
@@ -81,7 +91,7 @@ export const VaultSetupForm = observer(() => {
                 />
               </FormControl>
               <FormDescription>
-                至少 {MIN_MASTER_PASSWORD_LENGTH} 个字符，账号库的所有密码都由它派生保护。
+                至少 {MIN_MASTER_PASSWORD_LENGTH} 位且包含字母，字母计入长度；账号库的所有密码都由它派生保护。
               </FormDescription>
               <FormMessage />
             </FormItem>

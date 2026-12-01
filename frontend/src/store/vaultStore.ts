@@ -22,6 +22,7 @@ import {
   DEFAULT_KDF_MEMORY_KIB,
   DEFAULT_KDF_PARALLELISM,
   DEFAULT_KDF_PARAMS,
+  MASTER_PASSWORD_LETTER_PATTERN,
   MIN_MASTER_PASSWORD_LENGTH,
   VAULT_INSECURE_CONTEXT_MESSAGE,
 } from '@/lib/vaultConstants.ts';
@@ -55,6 +56,21 @@ const kdfParamsOf = (meta: VaultMetaType): VaultKdfParamsType => ({
   memory: meta.kdf_memory ?? DEFAULT_KDF_MEMORY_KIB,
   parallelism: meta.kdf_parallelism ?? DEFAULT_KDF_PARALLELISM,
 });
+
+/**
+ * 主密码规则校验（refinements-v0.1.3 R21：≥ 8 位且包含至少 1 个英文字母）。
+ * 表单已有同样校验，这里是提交前的兜底；`label` 用于区分「主密码」与「新主密码」文案，
+ * 两条规则各自返回独立文案，保证长度不足与缺少字母可被用户区分。
+ */
+const validateMasterPassword = (password: string, label: string): string | null => {
+  if (password.length < MIN_MASTER_PASSWORD_LENGTH) {
+    return `${label}至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`;
+  }
+  if (!MASTER_PASSWORD_LETTER_PATTERN.test(password)) {
+    return `${label}需包含至少 1 个英文字母`;
+  }
+  return null;
+};
 
 /** 组装写入 vault_meta 的载荷（setup / change-master 共用） */
 const buildMetaPayload = (salt: string, wrapped: { ct: string; iv: string }): VaultMetaPayloadType => ({
@@ -291,8 +307,9 @@ class VaultStore {
       this.setupError = { kind: 'insecure', message: VAULT_INSECURE_CONTEXT_MESSAGE };
       return false;
     }
-    if (password.length < MIN_MASTER_PASSWORD_LENGTH) {
-      this.error = `主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`;
+    const passwordError = validateMasterPassword(password, '主密码');
+    if (passwordError !== null) {
+      this.error = passwordError;
       return false;
     }
 
@@ -352,8 +369,9 @@ class VaultStore {
       this.error = '请先解锁账号库';
       return false;
     }
-    if (newPassword.length < MIN_MASTER_PASSWORD_LENGTH) {
-      this.error = `新主密码至少 ${MIN_MASTER_PASSWORD_LENGTH} 个字符`;
+    const passwordError = validateMasterPassword(newPassword, '新主密码');
+    if (passwordError !== null) {
+      this.error = passwordError;
       return false;
     }
 

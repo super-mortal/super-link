@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import z from 'zod';
+import { Server, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -13,19 +14,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog.tsx';
-import {
-  Form,
-  FormControl,
-  FormDescription,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form.tsx';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form.tsx';
 import { Input } from '@/components/ui/input.tsx';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
+import { ServerGroupSelect } from '@/components/Server/ServerGroupSelect.tsx';
 import { ServerTokenGuide } from '@/components/Server/ServerTokenGuide.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import { getDefaultServerGroupName, getServerGroupNames } from '@/lib/serverFormat.ts';
@@ -35,7 +28,8 @@ import type { ServerCreateResultType, ServerWithStatusType } from '@/lib/types.t
  * 添加 / 编辑服务器弹窗（PRD §5.1「新增 / 编辑」，原型 openServerAddModal）。
  *
  * 添加与编辑复用同一弹窗：两边字段（名称 / 备注 / 分组）与校验完全一致，拆成两个只会让
- * zod schema 与提交逻辑复制两份（与 AccountDialog 同一取舍）。
+ * zod schema 与提交逻辑复制两份（与 AccountDialog 同一取舍）。布局为单列「基础信息」分区
+ * （R53），分组用 ServerGroupSelect（R35 / R59）。
  *
  * 添加成功后的「安装指引态」：Token 明文与含 Token 的一行安装命令只在**同一弹窗内**展示
  * 这一次（store.createServer 的返回即唯一一次完整凭据，PRD §5.6 / D6），关闭弹窗或卸载
@@ -187,68 +181,78 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
                 </DialogDescription>
               </DialogHeader>
 
-              <div className="flex flex-col gap-4">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem className="gap-1.5">
-                      <FormLabel>名称</FormLabel>
-                      <FormControl>
-                        <Input {...field} placeholder="如 Tokyo VPS" autoComplete="off" disabled={submitting} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <Server className="text-muted-foreground size-4" aria-hidden="true" />
+                  <h3 className="text-[13px] font-semibold">基础信息</h3>
+                </div>
 
-                <FormField
-                  control={form.control}
-                  name="note"
-                  render={({ field }) => (
-                    <FormItem className="gap-1.5">
-                      <FormLabel>备注</FormLabel>
-                      <FormControl>
-                        <Textarea
-                          {...field}
-                          rows={3}
-                          placeholder="用途、位置等（可选）"
-                          disabled={submitting}
-                          className="max-h-40 min-h-16"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="group"
-                  render={({ field }) => (
-                    <FormItem className="gap-1.5">
-                      <FormLabel>分组</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value} disabled={submitting}>
+                <div className="flex flex-col gap-4">
+                  <FormField
+                    control={form.control}
+                    name="name"
+                    render={({ field }) => (
+                      <FormItem className="gap-1.5">
+                        <FormLabel>
+                          名称<span className="text-destructive"> *</span>
+                        </FormLabel>
                         <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
+                          <Input {...field} placeholder="如 Tokyo VPS" autoComplete="off" disabled={submitting} />
                         </FormControl>
-                        <SelectContent>
-                          {groupOptions.map((group) => (
-                            <SelectItem key={group} value={group}>
-                              {group}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {/* 分组只在设置页维护（refinements-v0.1.2 §3.3）：这里只做选择，不提供新建入口 */}
-                      <FormDescription>分组在『设置 → 分组』里维护</FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="note"
+                    render={({ field }) => (
+                      <FormItem className="gap-1.5">
+                        <FormLabel>备注</FormLabel>
+                        <FormControl>
+                          <Textarea
+                            {...field}
+                            rows={3}
+                            placeholder="用途、位置等（可选）"
+                            disabled={submitting}
+                            className="max-h-40 min-h-16"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name="group"
+                    render={({ field }) => (
+                      <FormItem className="gap-1.5">
+                        <FormLabel htmlFor="server-group">分组</FormLabel>
+                        <ServerGroupSelect
+                          id="server-group"
+                          value={field.value}
+                          groups={groupOptions}
+                          onChange={field.onChange}
+                          disabled={submitting}
+                        />
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
               </div>
+
+              {/* 凭据说明（R53）：编辑态提示 Token 不受影响，避免用户误以为改名 / 换组会轮换凭据 */}
+              <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
+                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isEdit
+                    ? 'Agent Token 不受本次修改影响；需要轮换请在详情页「重置 Token」。'
+                    : '凭据只有 Agent Token：仅创建时完整展示一次，服务端只保存哈希，不需要 SSH 密码或密钥。'}
+                </span>
+              </p>
 
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
@@ -256,7 +260,7 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
                 </Button>
                 <Button type="submit" disabled={submitting}>
                   {submitting && <Spinner />}
-                  {submitting ? '创建中…' : isEdit ? '保存' : '创建并生成 Token'}
+                  {submitting ? (isEdit ? '保存中…' : '创建中…') : isEdit ? '保存修改' : '创建并生成 Token'}
                 </Button>
               </DialogFooter>
             </form>

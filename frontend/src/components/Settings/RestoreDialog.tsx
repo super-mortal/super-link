@@ -42,7 +42,7 @@ import { StoreContext } from '@/store/storeContext';
  *
  * 一个组件承载三态：
  * - pick：选文件（本地先校验扩展名 / 大小 / JSON 与 module，再发预检，避免把明显无效的文件传给后端）；
- * - preview：预检分类（新增 / 同名 / 跳过）+ 合并 / 覆盖选择；切换模式必须重新预检，分类可能不同；
+ * - preview：预检分类（新增 / 更新 / 已存在 / 跳过 / 失败）+ 合并 / 覆盖选择；切换模式必须重新预检，分类可能不同；
  * - result：执行后的逐条结果与成功 / 跳过 / 失败汇总。
  *
  * 恢复是破坏性操作：overwrite 先弹二次确认，确认文案写清「会清空备份外数据」；
@@ -105,6 +105,21 @@ const ITEM_STATUS_META: Record<
   failed: { label: '失败', variant: 'destructive' },
 };
 
+/** 逐条预览 / 结果的默认渲染条数：大数据量下先给 100 条，其余按需追加 */
+const ITEM_PAGE_SIZE = 100;
+
+/** 失败 / 跳过优先展示：问题项先被看到，其余保持后端原顺序（稳定排序） */
+const sortPreviewItems = (items: BackupRestoreItemType[]): BackupRestoreItemType[] =>
+  items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      const rankOf = (status: BackupRestoreItemType['status']) =>
+        status === 'failed' ? 0 : status === 'skipped' ? 1 : 2;
+
+      return rankOf(a.item.status) - rankOf(b.item.status) || a.index - b.index;
+    })
+    .map((entry) => entry.item);
+
 const TONE_CLASS = {
   primary: 'text-primary',
   default: 'text-foreground',
@@ -148,15 +163,64 @@ const RestoreItemRow = ({ item }: { item: BackupRestoreItemType }) => {
 };
 
 const CountList = ({ summary }: { summary: BackupRestoreSummaryType }) => {
-  // 成功 = 新增 + 更新；跳过 = 已存在（same）+ 显式跳过；失败单列
-  const success = summary.new + (summary.updated ?? 0);
-  const skipped = summary.same + summary.skipped;
-
+  // 预检与执行共用同一套分类，避免 dry-run 显示「同名」、执行结果却显示「成功 / 跳过」的口径差异：
+  // 新增 / 更新（有该键的模块）/ 已存在 / 跳过 / 失败 逐项展示，数字直接取 summary，不做二次合并。
   return (
     <div className="flex flex-wrap gap-2">
-      <StatPill label="成功" value={success} tone="primary" />
-      <StatPill label="跳过" value={skipped} tone="muted" />
+      <StatPill label="新增" value={summary.new} tone="primary" />
+      {summary.updated !== undefined && <StatPill label="更新" value={summary.updated} tone="primary" />}
+      <StatPill label="已存在" value={summary.same} />
+      <StatPill label="跳过" value={summary.skipped} tone="muted" />
       <StatPill label="失败" value={summary.failed} tone={summary.failed > 0 ? 'destructive' : 'muted'} />
+    </div>
+  );
+};
+
+/**
+ * 逐条列表：默认只渲染前 100 条（失败 / 跳过优先），「加载更多」每次追加 100 条，
+ * 并显示「共 M 条，仅展示前 N 条」。预览与结果复用同一组件，保证两处排序、文案一致。
+ */
+const RestoreItemList = ({
+  items,
+  emptyText,
+  maxHeightClass,
+}: {
+  items: BackupRestoreItemType[];
+  emptyText: string;
+  maxHeightClass: string;
+}) => {
+  const [visibleCount, setVisibleCount] = React.useState(ITEM_PAGE_SIZE);
+
+  React.useEffect(() => {
+    setVisibleCount(ITEM_PAGE_SIZE);
+  }, [items]);
+
+  const ordered = React.useMemo(() => sortPreviewItems(items), [items]);
+  const total = ordered.length;
+  const visible = ordered.slice(0, visibleCount);
+  const remaining = total - visible.length;
+
+  if (total === 0) {
+    return <p className="text-muted-foreground text-sm">{emptyText}</p>;
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className={cn('flex flex-col gap-2 overflow-y-auto pr-1', maxHeightClass)}>
+        {visible.map((item, index) => (
+          <RestoreItemRow key={`${item.name}-${index}`} item={item} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-muted-foreground text-xs">
+          共 {total} 条{remaining > 0 ? `，仅展示前 ${visible.length} 条` : '（已全部展示）'}
+        </span>
+        {remaining > 0 && (
+          <Button variant="outline" size="sm" onClick={() => setVisibleCount((value) => value + ITEM_PAGE_SIZE)}>
+            加载更多（剩余 {remaining} 条）
+          </Button>
+        )}
+      </div>
     </div>
   );
 };
@@ -211,8 +275,20 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
    * 迟到的响应把状态改回 preview / result。
    */
   const sessionRef = React.useRef(0);
+  /** 在途请求的取消器：重新预检、切换板块、关闭 / 卸载时中断，避免旧请求回写状态 */
+  const abortRef = React.useRef<AbortController | null>(null);
+  /** 恢复执行的重复提交锁：busy 是渲染态，双击同一帧内仍可能重复进入 */
+  const restoreLockRef = React.useRef(false);
+
+  /** 中止在途预检 / 恢复；返回是否确实中止了一个请求 */
+  const cancelInFlight = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  };
 
   React.useEffect(() => {
+    cancelInFlight();
+    restoreLockRef.current = false;
     sessionRef.current += 1;
     setPhase('pick');
     setMode('merge');
@@ -224,6 +300,9 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
     setConfirming(false);
     setPickerKey((value) => value + 1);
   }, [open, module]);
+
+  // 组件卸载时取消在途请求（切换设置板块 / 关闭设置弹窗会卸载本组件）
+  React.useEffect(() => cancelInFlight, []);
 
   /** 执行完恢复后刷新对应模块的数据，让设置页条数与列表保持一致（不新增 store 方法） */
   const refreshRestoredData = () => {
@@ -245,12 +324,16 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
 
   const runPreview = async (targetFile: File, targetMode: BackupRestoreModeType) => {
     const session = sessionRef.current;
+    // 新的预检先中止上一次（切模式 / 重选文件），只让最后一次结果落地
+    cancelInFlight();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
     setError(null);
 
     try {
-      const data = await store.previewRestore(module, targetFile, targetMode);
-      if (session !== sessionRef.current) {
+      const data = await store.previewRestore(module, targetFile, targetMode, controller.signal);
+      if (controller.signal.aborted || session !== sessionRef.current) {
         return;
       }
 
@@ -263,8 +346,12 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
       setPreview(data);
       setPhase('preview');
     } finally {
-      if (session === sessionRef.current) {
-        setBusy(false);
+      // 只有仍是当前请求时才收尾：被新预检取代的旧请求不能把 busy 提前清掉
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        if (session === sessionRef.current) {
+          setBusy(false);
+        }
       }
     }
   };
@@ -332,17 +419,21 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
   };
 
   const handleRestore = async () => {
-    if (!file || busy) {
+    if (!file || busy || restoreLockRef.current) {
       return;
     }
 
     const session = sessionRef.current;
+    cancelInFlight();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    restoreLockRef.current = true;
     setBusy(true);
     setError(null);
 
     try {
-      const data = await store.restoreBackup(module, file, mode);
-      if (session !== sessionRef.current) {
+      const data = await store.restoreBackup(module, file, mode, controller.signal);
+      if (controller.signal.aborted || session !== sessionRef.current) {
         return;
       }
 
@@ -357,8 +448,12 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
       refreshRestoredData();
       onRestored?.();
     } finally {
-      if (session === sessionRef.current) {
-        setBusy(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        restoreLockRef.current = false;
+        if (session === sessionRef.current) {
+          setBusy(false);
+        }
       }
     }
   };
@@ -377,7 +472,9 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
   };
 
   const resetToPick = () => {
-    // 自增会话号：丢弃可能仍在途的预检结果
+    // 中止可能仍在途的预检 / 恢复，并自增会话号丢弃迟到结果
+    cancelInFlight();
+    restoreLockRef.current = false;
     sessionRef.current += 1;
     setPhase('pick');
     setMode('merge');
@@ -403,15 +500,6 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
     { value: 'merge', label: '合并（默认）', hint: meta.mergeHint },
     { value: 'overwrite', label: '覆盖', hint: meta.overwriteHint },
   ];
-
-  const detailParts = result
-    ? [
-        `新增 ${result.summary.new}`,
-        ...(result.summary.updated !== undefined ? [`更新 ${result.summary.updated}`] : []),
-        `已存在 ${result.summary.same}`,
-        `跳过 ${result.summary.skipped}`,
-      ]
-    : [];
 
   return (
     <>
@@ -480,17 +568,7 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
 
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium">预检结果</span>
-                  <div className="flex flex-wrap gap-2">
-                    <StatPill label="新增" value={preview.summary.new} tone="primary" />
-                    {(preview.summary.updated ?? 0) > 0 && (
-                      <StatPill label="更新" value={preview.summary.updated ?? 0} tone="primary" />
-                    )}
-                    <StatPill label="同名" value={preview.summary.same} />
-                    <StatPill label="跳过" value={preview.summary.skipped} tone="muted" />
-                    {preview.summary.failed > 0 && (
-                      <StatPill label="失败" value={preview.summary.failed} tone="destructive" />
-                    )}
-                  </div>
+                  <CountList summary={preview.summary} />
                   {preview.tags && (
                     <p className="text-muted-foreground text-xs">
                       标签：新建 {preview.tags.new} 个，复用 {preview.tags.same} 个。
@@ -538,16 +616,12 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
                 {preview.note && <NoteAlert text={preview.note} />}
 
                 <div className="flex flex-col gap-2">
-                  <span className="text-sm font-medium">逐条预览（{preview.items.length} 条）</span>
-                  {preview.items.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">备份文件中没有可恢复的条目。</p>
-                  ) : (
-                    <div className="no-scrollbar flex max-h-56 flex-col gap-2 overflow-y-auto pr-1">
-                      {preview.items.map((item, index) => (
-                        <RestoreItemRow key={`${item.name}-${index}`} item={item} />
-                      ))}
-                    </div>
-                  )}
+                  <span className="text-sm font-medium">逐条预览</span>
+                  <RestoreItemList
+                    items={preview.items}
+                    emptyText="备份文件中没有可恢复的条目。"
+                    maxHeightClass="max-h-56"
+                  />
                 </div>
 
                 {busy && (
@@ -585,8 +659,6 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
               <div className="flex flex-col gap-4">
                 <CountList summary={result.summary} />
 
-                <p className="text-muted-foreground text-xs">{detailParts.join(' · ')}</p>
-
                 {(result.groups_created ?? 0) > 0 && (
                   <p className="text-muted-foreground text-xs">
                     新增 {result.groups_created} 个分组（备份里的分组名本地不存在，已自动创建）。
@@ -600,16 +672,12 @@ export const RestoreDialog = observer(({ open, onOpenChange, module, onRestored 
                 {result.note && <NoteAlert text={result.note} />}
 
                 <div className="flex flex-col gap-2">
-                  <span className="text-sm font-medium">逐条结果（{result.items.length} 条）</span>
-                  {result.items.length === 0 ? (
-                    <p className="text-muted-foreground text-sm">备份文件中没有可恢复的条目。</p>
-                  ) : (
-                    <div className="no-scrollbar flex max-h-64 flex-col gap-2 overflow-y-auto pr-1">
-                      {result.items.map((item, index) => (
-                        <RestoreItemRow key={`${item.name}-${index}`} item={item} />
-                      ))}
-                    </div>
-                  )}
+                  <span className="text-sm font-medium">逐条结果</span>
+                  <RestoreItemList
+                    items={result.items}
+                    emptyText="备份文件中没有可恢复的条目。"
+                    maxHeightClass="max-h-64"
+                  />
                 </div>
               </div>
 

@@ -293,7 +293,9 @@ class MainStore {
     skipErrorMessage: boolean = false,
     // 可选失败回调：供需要展示可归因错误（网络 / 服务端 message）的调用方读取原始失败原因，
     // 不改变现有 toast 行为（refinements-v0.1.2 §4.3）
-    onError?: (reason: unknown) => void
+    onError?: (reason: unknown) => void,
+    // 可选取消信号（R92）：预检 / 恢复弹窗关闭或切换模块时中止在途请求
+    signal?: AbortSignal
   ) => {
     const options = {
       method: method,
@@ -301,6 +303,7 @@ class MainStore {
         Accept: 'application/json',
         'X-CSRF-TOKEN': getCookie('CSRF-TOKEN'),
       },
+      ...(signal ? { signal } : {}),
     };
 
     if (!(bodyData instanceof FormData)) {
@@ -338,6 +341,11 @@ class MainStore {
         return data;
       })
       .catch((reason) => {
+        // 主动取消（AbortController）不是失败：不弹错误 toast，交给调用方按「已取消」丢弃
+        if ((reason as { name?: string } | null)?.name === 'AbortError') {
+          return null;
+        }
+
         onError?.(reason);
         if (!skipErrorMessage) {
           toast.error(reason instanceof Error ? reason.message : defaultErrorMessage, {
@@ -1987,8 +1995,9 @@ class MainStore {
   previewRestore = async (
     module: BackupModuleType,
     file: File,
-    mode: BackupRestoreModeType
-  ): Promise<BackupRestoreResultType | null> => this.restoreRequest(module, file, mode, true);
+    mode: BackupRestoreModeType,
+    signal?: AbortSignal
+  ): Promise<BackupRestoreResultType | null> => this.restoreRequest(module, file, mode, true, signal);
 
   /**
    * 执行恢复（POST /api/backup/<module>/restore）。
@@ -1998,15 +2007,17 @@ class MainStore {
   restoreBackup = async (
     module: BackupModuleType,
     file: File,
-    mode: BackupRestoreModeType
-  ): Promise<BackupRestoreResultType | null> => this.restoreRequest(module, file, mode, false);
+    mode: BackupRestoreModeType,
+    signal?: AbortSignal
+  ): Promise<BackupRestoreResultType | null> => this.restoreRequest(module, file, mode, false, signal);
 
   /** 预检 / 执行共用的 multipart 上传（字段名与后端一致：file / mode / dry_run） */
   restoreRequest = async (
     module: BackupModuleType,
     file: File,
     mode: BackupRestoreModeType,
-    dryRun: boolean
+    dryRun: boolean,
+    signal?: AbortSignal
   ): Promise<BackupRestoreResultType | null> => {
     const formData = new FormData();
     formData.append('file', file);
@@ -2020,7 +2031,11 @@ class MainStore {
       API_ENDPOINTS.backup.restore[module],
       'POST',
       formData,
-      dryRun ? '预检备份失败' : '恢复备份失败'
+      dryRun ? '预检备份失败' : '恢复备份失败',
+      false,
+      false,
+      undefined,
+      signal
     );
 
     if (response === null) {
@@ -2053,6 +2068,12 @@ class MainStore {
         skipped: data.skipped ?? 0,
         failed: data.failed ?? 0,
       };
+    }
+
+    // 归一化逐条列表：预检 / 执行响应缺 items 时兜底为空数组，
+    // 避免 UI 读 preview.items.length 时因 undefined 崩溃（R92）
+    if (!Array.isArray(data.items)) {
+      data.items = [];
     }
 
     return data;

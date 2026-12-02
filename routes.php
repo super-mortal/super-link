@@ -11,6 +11,7 @@ use Controllers\AccountsCreateController;
 use Controllers\AccountsDeleteController;
 use Controllers\AccountsDetailGetController;
 use Controllers\AccountsGetController;
+use Controllers\AccountsStatsGetController;
 use Controllers\AccountsUpdateController;
 use Controllers\AgentConnectController;
 use Controllers\AgentReportController;
@@ -246,7 +247,7 @@ return [
 				'POST' => VaultImportController::class,
 			],
 		],
-		// 账号（PRD §8.2）：只处理元数据与密文，任何端点都不返回明文
+		// 账号（PRD §8.2）：密码 / TOTP / 其他凭据只以密文流转，备注为明文列（R88）
 		'accounts' => [
 			'/' => [
 				'GET' => AccountsGetController::class,
@@ -255,6 +256,11 @@ return [
 			],
 			'detail' => [
 				'GET' => AccountsDetailGetController::class,
+			],
+			// 锁定态只读统计（R91）：只返回计数，不返回任何账号内容，
+			// 与 /vault/meta 一样属于用户态接口，无需额外的认证 / CSRF 豁免
+			'stats' => [
+				'GET' => AccountsStatsGetController::class,
 			],
 			'delete' => [
 				'POST' => AccountsDeleteController::class,

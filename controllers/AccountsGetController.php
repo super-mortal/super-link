@@ -27,8 +27,9 @@ class AccountsGetController implements ControllerInterface
 	/**
 	 * GET /api/accounts
 	 *
-	 * 列表只返回元数据 + 密文（PRD §7.4）：服务端没有 DEK，返回明文在技术上也不可能；
-	 * 前端拿到密文后按需在浏览器内解密，解密结果只留在前端内存里。
+	 * 列表返回元数据 + 明文备注（R88）+ 密码 / TOTP / 其他凭据密文 + auth_count：
+	 * 服务端没有 DEK，密码等凭据只能由前端在浏览器内解密；notes 自 R88 起是明文列。
+	 * platform_counts 始终按全量账号聚合，供侧栏平台计数使用，不随筛选 / 搜索收缩（R91）。
 	 */
 	public function __invoke(array $input): ResponseInterface
 	{
@@ -55,7 +56,16 @@ class AccountsGetController implements ControllerInterface
 		$group_names = $this->groupNames($repository);
 
 		$accounts = array_map(
-			fn(array $row): array => AccountPayload::formatAccount($row, $group_names[(int)($row['group_id'] ?? 0)] ?? null),
+			function (array $row) use ($group_names): array {
+				$account = AccountPayload::formatAccount(
+					$row,
+					$group_names[(int)($row['group_id'] ?? 0)] ?? null
+				);
+				// 授权站点数量：Repository::getAccounts() 的相关子查询已按 account_id 聚合
+				$account['auth_count'] = (int)($row['auth_count'] ?? 0);
+
+				return $account;
+			},
 			$result['accounts']
 		);
 
@@ -66,6 +76,9 @@ class AccountsGetController implements ControllerInterface
 			// 键名兼容：账号库沿用 skills 的 accounts，个别调用方按 items 读取，两个键指向同一份数据
 			'items' => $accounts,
 			'total' => $total,
+			// 全量平台计数（R91）：与上面的 accounts / total 不同，不受 search / platform / group
+			// 筛选影响，侧栏据此展示所有平台，选中某个平台后其它平台不会消失
+			'platform_counts' => $repository->getAccountPlatformCounts(),
 			'page' => $page,
 			// 不传分页参数时返回全量（与 Skill 列表一致），此时 perPage 等于总数
 			'perPage' => $per_page > 0 ? $per_page : $total,

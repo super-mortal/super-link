@@ -980,8 +980,14 @@ class Repository
 		$stmt->execute();
 		$total = (int)$stmt->fetchColumn();
 
+		// auth_count 是「授权站点数量」：按该账号的全部授权关系计数（含已撤销，与原型
+		// 的 auths.length 口径一致）。用相关子查询一次取出，account_id 已有索引；
+		// 备份导出只读取 formatAccount 认识的字段，不会把这个内部列带进 .slvault。
 		// 追加 id 作为次级排序，保证同一时间戳下分页结果稳定、可复现
-		$sql = 'SELECT * FROM accounts' . $where_sql
+		$sql = 'SELECT accounts.*,
+			(SELECT COUNT(*) FROM account_authorizations auth
+				WHERE auth.account_id = accounts.id) AS auth_count
+			FROM accounts' . $where_sql
 			. ' ORDER BY ' . $sort_sql . ' ' . $order_sql . ', id ' . $order_sql;
 
 		$limit = (int)($filters['limit'] ?? 0);
@@ -1482,13 +1488,47 @@ class Repository
 	{
 		$total = (int)$this->pdo->query('SELECT COUNT(*) FROM accounts')->fetchColumn();
 		$totp_enabled = (int)$this->pdo->query('SELECT COUNT(*) FROM accounts WHERE totp_ct IS NOT NULL')->fetchColumn();
-		$platform_count = (int)$this->pdo->query('SELECT COUNT(DISTINCT platform) FROM accounts')->fetchColumn();
+		// 空白平台不参与计数：历史数据里的空串不是一个可筛选的平台，
+		// 与 getAccountPlatformCounts() 保持同一口径
+		$platform_count = (int)$this->pdo->query(
+			"SELECT COUNT(DISTINCT platform) FROM accounts WHERE TRIM(platform) <> ''"
+		)->fetchColumn();
 
 		return [
 			'total' => $total,
 			'totpEnabled' => $totp_enabled,
 			'platformCount' => $platform_count,
 		];
+	}
+
+	/**
+	 * 全量平台计数（R91）
+	 *
+	 * 不做任何筛选：侧栏平台列表必须始终基于全量账号展示，选中某个平台后
+	 * 其它平台的计数不能跟着列表一起收缩。空平台与 NavPlatforms 的展示规则一致，
+	 * 直接排除。
+	 *
+	 * @return array<int,array{platform:string,count:int}>
+	 */
+	public function getAccountPlatformCounts(): array
+	{
+		$stmt = $this->pdo->query(
+			"SELECT platform, COUNT(*) AS \"count\"
+			FROM accounts
+			WHERE TRIM(platform) <> ''
+			GROUP BY platform
+			ORDER BY \"count\" DESC, platform ASC"
+		);
+
+		$counts = [];
+		foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+			$counts[] = [
+				'platform' => (string)$row['platform'],
+				'count' => (int)$row['count'],
+			];
+		}
+
+		return $counts;
 	}
 
 	/**

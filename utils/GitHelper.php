@@ -228,7 +228,9 @@ class GitHelper
 	 * 给 git 命令注入传输层参数：加速前缀改写 + 出站代理
 	 *
 	 * - 加速前缀：每条 insteadOf 对应一个受支持的原始地址（PROXIED_ORIGINS），同前缀的
-	 *   多条规则 git 会全部应用；
+	 *   多条规则 git 会全部应用；insteadOf 是「用 base 替换匹配前缀」，base 必须保留完整
+	 *   origin（`{$prefix}{$origin}`），否则会丢掉 `https://github.com/` 变成代理站点下的
+	 *   短路径（R86）；
 	 * - 出站代理：http.proxy / https.proxy 同时指向同一个代理地址（socks5 已规范为 socks5h）。
 	 * 两者独立判断、可同时注入；$args[0] 约定为 git，其余参数原样跟随。
 	 */
@@ -239,7 +241,7 @@ class GitHelper
 		if ($prefix !== '') {
 			foreach (self::PROXIED_ORIGINS as $origin) {
 				$options[] = '-c';
-				$options[] = "url.{$prefix}.insteadOf={$origin}";
+				$options[] = "url.{$prefix}{$origin}.insteadOf={$origin}";
 			}
 		}
 

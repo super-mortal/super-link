@@ -184,7 +184,7 @@ export const AccountDetail = observer(() => {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="flex flex-col gap-4 lg:col-span-2">
-              <AccountCredentials account={detail} secretActions={secretActions} />
+              <AccountCredentials account={detail} secretActions={secretActions} onCredentialsSaved={loadDetail} />
               {/* R57：备注是更常看的信息，主列顺序改为 备注 → 授权关系 */}
               <AccountNotesCard
                 accountId={detail.id}

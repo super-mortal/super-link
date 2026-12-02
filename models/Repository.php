@@ -46,6 +46,10 @@ class Repository
 		'notes',
 		'notes_ct',
 		'notes_iv',
+		// 「其他」凭据（refinements-v0.1.4-1 R89）：整体为 JSON 数组的密文，
+		// AAD 为 v1|account:{id}|field:other
+		'other_ct',
+		'other_iv',
 		'password_updated_at',
 		'last_used_at',
 	];
@@ -62,6 +66,8 @@ class Repository
 		'totp_iv',
 		'notes_ct',
 		'notes_iv',
+		'other_ct',
+		'other_iv',
 	];
 
 	/**
@@ -3123,6 +3129,12 @@ class Repository
 			throw new Exception('Failed to add notes column to accounts table');
 		}
 
+		// 账号「其他」凭据加密列（refinements-v0.1.4-1 R89）：老库补 other_ct / other_iv。
+		// 两列分别探测再 ADD COLUMN，重复执行无副作用；已有数据该字段为 NULL（没有其他凭据）。
+		if (!$this->checkAccountsOtherColumnsExists() && !$this->addAccountsOtherColumns()) {
+			throw new Exception('Failed to add other credential columns to accounts table');
+		}
+
 		// 账号库收藏功能下线（refinements-v0.1.2 §4.8）：老库幂等删除 favorite 列。
 		// 先探测列是否存在再删，兼容 SQLite < 3.35（不支持 DROP COLUMN）：删不掉就保留列，
 		// 代码侧已不再读写该列；**禁止**为删列重建 accounts 表（会丢密文数据）。
@@ -3877,6 +3889,53 @@ class Repository
 	}
 
 	/**
+	 * 检查 accounts.other_ct / other_iv 加密列是否存在（refinements-v0.1.4-1 R89 老库升级用）
+	 *
+	 * 两列必须同时存在：只建一半时读取密文会得到 NULL 的 nonce，前端必然解密失败；
+	 * 这里返回 false 让迁移再补一次（addAccountsOtherColumns 会逐列判断）。
+	 */
+	public function checkAccountsOtherColumnsExists(): bool
+	{
+		try {
+			$stmt = $this->pdo->query('PRAGMA table_info(accounts)');
+			$names = [];
+			foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $column) {
+				$names[] = $column['name'] ?? '';
+			}
+			return in_array('other_ct', $names, true) && in_array('other_iv', $names, true);
+		} catch (Exception $e) {
+			return false;
+		}
+	}
+
+	/**
+	 * 为老库补 accounts.other_ct / other_iv 加密列（幂等）
+	 *
+	 * 只做 ADD COLUMN，不重建表；逐列探测后补齐，避免「加了一列后第二步失败」
+	 * 让下一次请求重复执行第一步而抛异常。
+	 */
+	public function addAccountsOtherColumns(): bool
+	{
+		try {
+			$stmt = $this->pdo->query('PRAGMA table_info(accounts)');
+			$names = [];
+			foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $column) {
+				$names[] = $column['name'] ?? '';
+			}
+			if (!in_array('other_ct', $names, true)) {
+				$this->pdo->exec('ALTER TABLE accounts ADD COLUMN other_ct BLOB DEFAULT(NULL)');
+			}
+			if (!in_array('other_iv', $names, true)) {
+				$this->pdo->exec('ALTER TABLE accounts ADD COLUMN other_iv BLOB DEFAULT(NULL)');
+			}
+			return true;
+		} catch (Exception $e) {
+			error_log('新增 accounts.other_ct / other_iv 列失败：' . $e->getMessage());
+			return false;
+		}
+	}
+
+	/**
 	 * 创建 accounts 表（PRD §6.2）
 	 *
 	 * 密文字段全部可空：密码允许为空（第三方登录场景，PRD §10.2），
@@ -3885,6 +3944,7 @@ class Repository
 	 *
 	 * 备注（R88）改为明文 notes 列；notes_ct / notes_iv 保留为历史列，
 	 * 仅用于旧数据迁移与旧 .slvault 备份导入，新建账号不再写这两列。
+	 * 「其他」凭据（R89）以 JSON 数组整体加密存 other_ct / other_iv。
 	 */
 	public function setupAccountsTable()
 	{
@@ -3904,6 +3964,8 @@ class Repository
 				notes TEXT NOT NULL DEFAULT \'\',
 				notes_ct BLOB DEFAULT(NULL),
 				notes_iv BLOB DEFAULT(NULL),
+				other_ct BLOB DEFAULT(NULL),
+				other_iv BLOB DEFAULT(NULL),
 				password_updated_at TEXT DEFAULT(NULL),
 				last_used_at TEXT DEFAULT(NULL),
 				created_at TEXT DEFAULT(NULL),

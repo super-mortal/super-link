@@ -194,7 +194,13 @@ export type VaultSecretField = {
 };
 
 /** 加密字段名，与 AAD 的 field 段一致 */
-export type VaultSecretFieldName = 'password' | 'totp' | 'notes';
+export type VaultSecretFieldName = 'password' | 'totp' | 'notes' | 'other';
+
+/** 「其他」凭据单条明文；整组以 JSON 数组加密存 secrets.other（R89） */
+export type AccountOtherCredentialType = {
+  label: string;
+  value: string;
+};
 
 /** TOTP 明文载荷（`totp_ct` 解密后得到的就是这段 JSON） */
 export type TotpPayloadType = {
@@ -278,6 +284,8 @@ export type AccountSecretsType = {
   totp?: VaultSecretField | null;
   /** 历史加密备注（R88 前的旧数据）：仅用于解锁后迁移，新数据备注走 AccountType.notes 明文 */
   notes?: VaultSecretField | null;
+  /** 其他凭据（R89）：JSON 数组 `[{ label, value }]` 的整体密文 */
+  other?: VaultSecretField | null;
 };
 
 /** 账号元数据（PRD §6.2 / §8.2）；secrets 只在详情接口返回 */

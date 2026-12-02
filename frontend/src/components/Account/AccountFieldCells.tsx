@@ -3,6 +3,7 @@ import type { ModuleItemType } from '@/lib/modules.ts';
 import type { AccountType } from '@/lib/types.ts';
 import { PlatformBadge, TotpBadge } from '@/components/Account/AccountBadges.tsx';
 import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
+import { Spinner } from '@/components/ui/spinner.tsx';
 import { CopySecretButton, PasswordMask, RevealSecretButton } from '@/components/Account/SecretButtons.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
 
@@ -30,10 +31,12 @@ export const AccountIdentifierCell = ({ row }: { row: Row<ModuleItemType> }) => 
   );
 };
 
-/** 密码列：默认掩码；没有密码密文（如第三方登录账号）时渲染占位「—」 */
+/** 密码列：默认掩码；点击显示 / 复制时按账号 id 拉详情真实解密（R87） */
 export const AccountPasswordCell = ({ row }: { row: Row<ModuleItemType> }) => {
   const account = accountOf(row.original);
-  const { revealPassword, copyPassword, copyPasswordConfirmDialog } = useAccountSecretActions();
+  const { revealPassword, copyPassword, getPasswordState, copyPasswordConfirmDialog } = useAccountSecretActions();
+  // 状态按「账号 id + 密文指纹」取：改密保存后密文变化，旧明文自动失效
+  const passwordState = getPasswordState(account);
 
   if (!account.secrets?.password) {
     return <span className="text-muted-foreground">—</span>;
@@ -41,9 +44,22 @@ export const AccountPasswordCell = ({ row }: { row: Row<ModuleItemType> }) => {
 
   return (
     <div className="flex items-center gap-1">
-      <PasswordMask />
-      <RevealSecretButton onReveal={revealPassword} label="显示密码" />
-      <CopySecretButton onCopy={copyPassword} label="复制密码" />
+      {passwordState.pending && !passwordState.value ? (
+        <Spinner className="text-muted-foreground size-4" />
+      ) : passwordState.visible && passwordState.value ? (
+        <span className="max-w-40 truncate font-mono" title={passwordState.value}>
+          {passwordState.value}
+        </span>
+      ) : (
+        <PasswordMask />
+      )}
+      <RevealSecretButton
+        onReveal={() => void revealPassword(account)}
+        label={passwordState.visible ? '隐藏密码' : '显示密码'}
+        revealed={passwordState.visible}
+      />
+      <CopySecretButton onCopy={() => copyPassword(account)} label="复制密码" />
+      {passwordState.error ? <span className="text-destructive text-xs">{passwordState.error}</span> : null}
       {/* 复制密码二次确认弹窗（PRD §7.3）：每个密码单元格自带一个实例，互不影响 */}
       {copyPasswordConfirmDialog}
     </div>
@@ -66,7 +82,7 @@ export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => {
 
 /**
  * 授权数列：列表接口不返回授权条数（授权关系只存在于详情，PRD §8.2），
- * 先占位「—」，真实授权关系在详情页（task10）展示。
+ * 先占位「—」，真实授权关系在详情页展示。
  */
 export const AccountAuthorizationsCell = () => <span className="text-muted-foreground">—</span>;
 

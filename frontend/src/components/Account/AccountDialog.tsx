@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { toast } from 'sonner';
-import { FileText, KeyRound, Share2, User } from 'lucide-react';
+import { FileText, KeyRound, ListPlus, Share2, User } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
@@ -11,10 +11,12 @@ import {
   MAX_IDENTIFIER_LENGTH,
   MAX_PLATFORM_LENGTH,
   NotesField,
+  OtherCredentialsFields,
   TotpFields,
   type AccountFormErrorsType,
   type AccountFormValuesType,
   type ChangeHandlerType,
+  type OtherCredentialDraftPatchType,
 } from '@/components/Account/AccountDialogFields.tsx';
 import {
   AuthorizationDraftList,
@@ -25,9 +27,24 @@ import {
 } from '@/components/Account/AuthorizationDraftList.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import { platformLoginUrl } from '@/lib/accountFormat.ts';
+import {
+  MAX_OTHER_CREDENTIALS,
+  MAX_OTHER_LABEL_LENGTH,
+  MAX_OTHER_VALUE_LENGTH,
+  createEmptyOtherDraft,
+  otherDraftsToCredentials,
+  parseOtherCredentials,
+  toOtherDraft,
+  type OtherCredentialDraftType,
+} from '@/lib/accountOther.ts';
 import { buildAad, decryptField, encryptField } from '@/lib/vaultCrypto.ts';
-import { getDek } from '@/lib/vaultSession.ts';
-import type { AccountDetailType, AccountSecretsType, TotpPayloadType } from '@/lib/types.ts';
+import { getDek, invalidateAccountSecrets } from '@/lib/vaultSession.ts';
+import type {
+  AccountDetailType,
+  AccountOtherCredentialType,
+  AccountSecretsType,
+  TotpPayloadType,
+} from '@/lib/types.ts';
 
 /**
  * 添加 / 编辑账号弹窗（PRD §10.2 / §10.3 / §9.7）：四段表单（基础信息 / 两步验证 /
@@ -88,6 +105,8 @@ type InitialValuesType = {
   /** TOTP 载荷里的 account 段不进表单，重加密时原样带回，避免用户改个 secret 把它弄丢 */
   totpAccount: string | null;
   notes: string;
+  /** 「其他」凭据的初始明文快照（JSON），只有真正改动才提交新密文 */
+  other: string;
 };
 
 /** 归一化用户输入的 Base32 secret：去空白与结尾 `=`，保存统一形态便于详情页直接参与计算 */
@@ -144,6 +163,9 @@ export const AccountDialog = observer(
     const [authorizationDrafts, setAuthorizationDrafts] = useState<AuthorizationDraftType[]>([]);
     /** 授权行就地校验错误，按草稿 key 保存 */
     const [authorizationErrors, setAuthorizationErrors] = useState<Record<string, string | null>>({});
+    /** 「其他」凭据草稿（R89）：随保存账号一起加密提交 */
+    const [otherDrafts, setOtherDrafts] = useState<OtherCredentialDraftType[]>([]);
+    const [otherErrors, setOtherErrors] = useState<Record<string, string | null>>({});
     /** 详情载入时的授权 id 快照：保存时据此找出被删除的行 */
     const initialAuthorizationIdsRef = useRef<number[]>([]);
     /**
@@ -198,6 +220,8 @@ export const AccountDialog = observer(
       setInitial(null);
       setAuthorizationDrafts([]);
       setAuthorizationErrors({});
+      setOtherDrafts([]);
+      setOtherErrors({});
       initialAuthorizationIdsRef.current = [];
       createdAccountIdRef.current = null;
       autoLoginUrlRef.current = null;
@@ -228,6 +252,8 @@ export const AccountDialog = observer(
       // R88：备注直接读明文；只有「明文为空 + 仍有旧密文」时才尝试解密回显
       let notesValue = detail.notes ?? '';
       let legacyNotesPending = false;
+      // R89：其他凭据整组解密；解不开时保持空草稿，保存也不会覆盖旧密文
+      let otherValue: AccountOtherCredentialType[] = [];
 
       if (!dek) {
         // 解锁会话可能已被自动锁定回收：没有 DEK 解不开密码 / 2FA 密文，也只能重填；
@@ -266,6 +292,16 @@ export const AccountDialog = observer(
             legacyNotesPending = true;
           }
         }
+        if (secrets?.other) {
+          try {
+            otherValue = parseOtherCredentials(
+              await decryptField(dek, secrets.other.ct, secrets.other.iv, buildAad(detail.id, 'other'))
+            );
+          } catch {
+            // 解不开就不回显；initial.other 保持空数组，保存时不会清掉旧密文
+            failedFields.push('其他凭据');
+          }
+        }
       }
 
       setForm((previous) => ({
@@ -274,12 +310,15 @@ export const AccountDialog = observer(
         totpSecret: totpPayload?.secret ?? '',
         notes: notesValue,
       }));
+      setOtherDrafts(otherValue.map(toOtherDraft));
+      setOtherErrors({});
       setInitial({
         password: passwordValue,
         totpSecret: totpPayload?.secret ?? '',
         platform: detail.platform ?? '',
         totpAccount: totpPayload?.account ?? null,
         notes: notesValue,
+        other: JSON.stringify(otherValue),
       });
       setNotesMigrationPending(legacyNotesPending);
       setDecryptWarning(
@@ -358,6 +397,32 @@ export const AccountDialog = observer(
       });
     }, []);
 
+    /** 「其他」凭据草稿增删改：与保存账号一起提交，不单独请求 */
+    const handleAddOtherDraft = useCallback(() => {
+      setOtherDrafts((previous) =>
+        previous.length >= MAX_OTHER_CREDENTIALS ? previous : [...previous, createEmptyOtherDraft()]
+      );
+    }, []);
+
+    const handleUpdateOtherDraft = useCallback((key: string, patch: OtherCredentialDraftPatchType) => {
+      setOtherDrafts((previous) => previous.map((draft) => (draft.key === key ? { ...draft, ...patch } : draft)));
+      if (patch.label !== undefined || patch.value !== undefined) {
+        setOtherErrors((previous) => (previous[key] ? { ...previous, [key]: null } : previous));
+      }
+    }, []);
+
+    const handleRemoveOtherDraft = useCallback((key: string) => {
+      setOtherDrafts((previous) => previous.filter((draft) => draft.key !== key));
+      setOtherErrors((previous) => {
+        if (!(key in previous)) {
+          return previous;
+        }
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+    }, []);
+
     /**
      * 授权同步失败后的兜底：按详情重拉授权并替换草稿。
      * 目的是把「已经写成功的行」换成带真实 id 的状态，重试时走 PATCH 而不是再次 POST，
@@ -400,7 +465,7 @@ export const AccountDialog = observer(
     );
 
     /**
-     * 新建账号的 secrets：只加密用户真正填写的密码 / 2FA（空密码是合法状态，PRD §10.2）。
+     * 新建账号的 secrets：只加密用户真正填写的密码 / 2FA / 其他凭据（空密码是合法状态，PRD §10.2）。
      * 备注自 R88 起是明文，随 metadata 一起提交，不再进 secrets。
      *
      * 为什么「先插后更」两步走：AAD 固定绑定 account id（vaultCrypto.buildAad），而 id 只有
@@ -418,9 +483,13 @@ export const AccountDialog = observer(
         if (totpPayload) {
           secrets.totp = await encryptField(dek, totpPayload, buildAad(id, 'totp'));
         }
+        const otherCredentials = otherDraftsToCredentials(otherDrafts);
+        if (otherCredentials.length > 0) {
+          secrets.other = await encryptField(dek, JSON.stringify(otherCredentials), buildAad(id, 'other'));
+        }
         return Object.keys(secrets).length > 0 ? secrets : null;
       },
-      [form.password, buildTotpPayload]
+      [form.password, buildTotpPayload, otherDrafts]
     );
 
     /**
@@ -431,7 +500,8 @@ export const AccountDialog = observer(
      * - 改成空串 = 显式清空（传 null，密文与 nonce 一起置 NULL）；
      * - TOTP 的 issuer 固定取平台名（R36）：secret 变化，或平台变化导致 issuer 变化时，
      *   按新 payload 重加密；平台未变时不动旧密文，避免把历史 issuer 当成「必经迁移」
-     *   改写用户数据（旧数据保持原样，仍可正常解密显示）。account 段原样带回。
+     *   改写用户数据（旧数据保持原样，仍可正常解密显示）。account 段原样带回；
+     * - 其他凭据（R89）：只有明文数组真正变化才重加密；清空为 null 显式删除密文。
      */
     const buildEditSecrets = useCallback(
       async (dek: CryptoKey, id: number): Promise<AccountSecretsType | null> => {
@@ -453,9 +523,17 @@ export const AccountDialog = observer(
           secrets.totp = totpPayload ? await encryptField(dek, totpPayload, buildAad(id, 'totp')) : null;
         }
 
+        const otherCredentials = otherDraftsToCredentials(otherDrafts);
+        if (JSON.stringify(otherCredentials) !== initial.other) {
+          secrets.other =
+            otherCredentials.length > 0
+              ? await encryptField(dek, JSON.stringify(otherCredentials), buildAad(id, 'other'))
+              : null;
+        }
+
         return Object.keys(secrets).length > 0 ? secrets : null;
       },
-      [initial, form.password, form.totpSecret, form.platform, buildTotpPayload]
+      [initial, form.password, form.totpSecret, form.platform, buildTotpPayload, otherDrafts]
     );
 
     /** 本地校验：必填 trim 非空 + 长度上限 + TOTP Base32（与后端 AccountPayload 同一口径） */
@@ -489,14 +567,32 @@ export const AccountDialog = observer(
         nextDraftErrors[draft.key] = draft.service.trim() ? null : '站点不能为空';
       }
 
+      // 「其他」凭据：标签 / 内容必填 + 长度上限（R89）
+      const nextOtherErrors: Record<string, string | null> = {};
+      for (const draft of otherDrafts) {
+        const trimmedLabel = draft.label.trim();
+        const trimmedValue = draft.value.trim();
+        nextOtherErrors[draft.key] = !trimmedLabel
+          ? '标签不能为空'
+          : trimmedLabel.length > MAX_OTHER_LABEL_LENGTH
+            ? `标签不能超过 ${MAX_OTHER_LABEL_LENGTH} 个字符`
+            : !trimmedValue
+              ? '内容不能为空'
+              : trimmedValue.length > MAX_OTHER_VALUE_LENGTH
+                ? `内容不能超过 ${MAX_OTHER_VALUE_LENGTH} 个字符`
+                : null;
+      }
+
       setErrors(nextErrors);
       setAuthorizationErrors(nextDraftErrors);
+      setOtherErrors(nextOtherErrors);
 
       return (
         Object.values(nextErrors).every((message) => message === null) &&
-        Object.values(nextDraftErrors).every((message) => message === null)
+        Object.values(nextDraftErrors).every((message) => message === null) &&
+        Object.values(nextOtherErrors).every((message) => message === null)
       );
-    }, [form.name, form.platform, form.identifier, form.totpSecret, authorizationDrafts]);
+    }, [form.name, form.platform, form.identifier, form.totpSecret, authorizationDrafts, otherDrafts]);
 
     const handleSubmit = async () => {
       if (busy) {
@@ -624,6 +720,9 @@ export const AccountDialog = observer(
           return;
         }
 
+        // 保存成功即失效该账号的解密缓存：列表 / 卡片 / 详情随后按新密文重新解密，
+        // 不依赖 60 秒 TTL 过期（改密后仍显示旧密码、其他凭据仍显示旧列表都由此修复）
+        invalidateAccountSecrets(targetId);
         onOpenChange(false);
         await onSaved?.();
       } catch (error) {
@@ -641,8 +740,8 @@ export const AccountDialog = observer(
             <DialogTitle className="text-base">{isEdit ? '编辑账号' : '添加账号'}</DialogTitle>
             <p className="text-muted-foreground text-xs">
               {isEdit
-                ? '未修改的密码 / 2FA 保持原值，不会重新加密；备注以明文保存'
-                : '密码可为空（如第三方登录账号）；密码与 2FA 在浏览器本地加密，备注明文保存'}
+                ? '未修改的密码 / 2FA / 其他凭据保持原值，不会重新加密；备注以明文保存'
+                : '密码可为空（如第三方登录账号）；密码、2FA 与其他凭据在浏览器本地加密，备注明文保存'}
             </p>
           </DialogHeader>
 
@@ -666,6 +765,17 @@ export const AccountDialog = observer(
 
               <DialogSection icon={<KeyRound />} title="两步验证">
                 <TotpFields values={form} onChange={updateField} errors={errors} disabled={busy} />
+              </DialogSection>
+
+              <DialogSection icon={<ListPlus />} title="其他凭据" hint="随「保存账号」一起提交">
+                <OtherCredentialsFields
+                  drafts={otherDrafts}
+                  errors={otherErrors}
+                  disabled={busy}
+                  onAdd={handleAddOtherDraft}
+                  onUpdate={handleUpdateOtherDraft}
+                  onRemove={handleRemoveOtherDraft}
+                />
               </DialogSection>
 
               <DialogSection icon={<Share2 />} title="授权关系" hint="随「保存账号」一起提交">

@@ -22,12 +22,16 @@ class AccountPayload
 	/**
 	 * 可加密字段，键名与前端 secrets 对象一致（PRD §6.5）
 	 *
-	 * R88 起备注改为明文存储（SQLite notes 列），但这里仍保留 notes：
-	 * 历史数据的 notes_ct / notes_iv 需要随详情返回给前端做一次性迁移，
+	 * 密码 / TOTP / 「其他」凭据加密存储；R88 起备注改为明文存储（SQLite notes 列），
+	 * 但这里仍保留 notes：历史数据的 notes_ct / notes_iv 需要随详情返回给前端做一次性迁移，
 	 * 旧 .slvault 备份也仍可能带着 notes 密文。账号接口的写入路径会显式剔除
 	 * notes 密文（见 parseCreate / parseUpdate），保证不再新增加密备注。
+	 *
+	 * 「其他」凭据（R89）是整组 JSON 数组 `[{ label, value }]` 的密文：
+	 * label ≤50 字、value ≤500 字、最多 20 条由前端在加密前校验——服务端没有 DEK，
+	 * 看不到明文内容，只能校验密文结构与 nonce 长度。
 	 */
-	public const SECRET_FIELDS = ['password', 'totp', 'notes'];
+	public const SECRET_FIELDS = ['password', 'totp', 'notes', 'other'];
 
 	/**
 	 * 密文字段的中文名，用于拼接错误提示（提示里绝不出现密文内容）
@@ -36,6 +40,7 @@ class AccountPayload
 		'password' => '密码',
 		'totp' => '2FA',
 		'notes' => '备注',
+		'other' => '其他凭据',
 	];
 
 	/**
@@ -478,10 +483,11 @@ class AccountPayload
 	}
 
 	/**
-	 * 密文输出：{ password: {ct, iv}, totp: {...}, notes: {...} }
+	 * 密文输出：{ password: {ct, iv}, totp: {...}, notes: {...}, other: {...} }
 	 *
 	 * notes 的密文只为兼容历史数据（迁移前解密用）与旧 .slvault 导出结构，
-	 * 新数据备注走明文 notes 字段，这里通常为 null。
+	 * 新数据备注走明文 notes 字段，这里通常为 null。other 是 JSON 数组
+	 * `[{label, value}]` 的整体密文（R89），AAD 为 `v1|account:{id}|field:other`。
 	 *
 	 * 字段没有密文时返回 null（不是空对象）：前端据此区分「没存这个字段」和
 	 * 「存了但解不开」，也避免把空 base64 当成有效密文去解密、报无意义的解密失败。
@@ -568,7 +574,7 @@ class AccountPayload
 		// 一个已知字段都没匹配上，说明前端传了别的键名（例如旧的扁平 *_ct 写法），
 		// 静默忽略会让用户以为保存成功，这里直接报错。
 		if (0 === $matched && !empty($input['secrets'])) {
-			throw new ValidationException('密文字段格式不正确，仅支持 password / totp / notes', 400);
+			throw new ValidationException('密文字段格式不正确，仅支持 password / totp / notes / other', 400);
 		}
 
 		return $data;

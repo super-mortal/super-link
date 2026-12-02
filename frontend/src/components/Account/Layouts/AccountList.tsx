@@ -24,7 +24,8 @@ import type { AccountType } from '@/lib/types.ts';
 export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
   const moduleConfig = MODULES.accounts;
   const openItem = useModuleItemOpen('accounts');
-  const { copyIdentifier, revealPassword, copyPassword, copyPasswordConfirmDialog } = useAccountSecretActions();
+  const { copyIdentifier, revealPassword, copyPassword, getPasswordState, copyPasswordConfirmDialog } =
+    useAccountSecretActions();
   const visible = new Set(visibleFields);
 
   return (
@@ -45,6 +46,9 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showTotp = visible.has('totp');
         // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
         const hasTotp = Boolean(account.secrets?.totp);
+        // R87：密码明文与加载态按「账号 id + 密文指纹」取，默认掩码；未点击时不发起解密请求，
+        // 改密保存后密文变化，状态自动回到掩码并重新解密，不会残留旧明文
+        const passwordState = getPasswordState(account);
 
         return (
           <div key={account.id} className="onhover-container relative">
@@ -66,9 +70,13 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
                     identifier={account.identifier}
                     showIdentifier={showIdentifier}
                     showPassword={showPassword}
+                    passwordValue={passwordState.value}
+                    passwordVisible={passwordState.visible}
+                    passwordPending={passwordState.pending}
+                    passwordError={passwordState.error}
                     onCopyIdentifier={() => copyIdentifier(account.identifier)}
-                    onRevealPassword={revealPassword}
-                    onCopyPassword={copyPassword}
+                    onRevealPassword={() => void revealPassword(account)}
+                    onCopyPassword={() => copyPassword(account)}
                   />
                 )}
 

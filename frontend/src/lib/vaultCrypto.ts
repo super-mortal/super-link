@@ -171,7 +171,7 @@ export const unwrapDek = async (kek: CryptoKey, wrapped: string, nonce: string):
 /* ------------------------------------------------------------------ */
 
 /**
- * 构造 AAD：`v1|account:{id}|field:{password|totp|notes}`。
+ * 构造 AAD：`v1|account:{id}|field:{password|totp|notes|other}`。
  *
  * 为什么 AAD 要绑 account id 与字段名：GCM 只保证「这段密文没被改」，不保证「这段密文属于谁」。
  * 若不绑 id，拿到数据库写权限的人可以把 A 账号的密码密文复制到 B 账号行，前端解密照样成功，

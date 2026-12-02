@@ -4,7 +4,14 @@ import { buildAad, decryptField } from '@/lib/vaultCrypto.ts';
 import { cacheSecret, getDek, readCachedSecret } from '@/lib/vaultSession.ts';
 import { copySecret } from '@/lib/copySecret.ts';
 import { useCopyPasswordGuard } from '@/hooks/useCopyPasswordGuard.tsx';
-import type { AccountSecretsType, TotpPayloadType, VaultSecretField, VaultSecretFieldName } from '@/lib/types.ts';
+import type {
+  AccountOtherCredentialType,
+  AccountSecretsType,
+  TotpPayloadType,
+  VaultSecretField,
+  VaultSecretFieldName,
+} from '@/lib/types.ts';
+import { parseOtherCredentials } from '@/lib/accountOther.ts';
 
 /**
  * 账号详情页的按需解密 hook（PRD §7.4 / §9.4 / §10.4）。
@@ -18,16 +25,28 @@ import type { AccountSecretsType, TotpPayloadType, VaultSecretField, VaultSecret
  * 缓存 TTL 由 vaultSession 统一管理（60 秒后过期），缩短明文在内存的暴露窗口。
  * 明文只进本 hook 的组件 state，**禁止**写入 localStorage / MobX observable / 日志。
  *
+ * 列表 / 卡片 / 表格的密码动作（useAccountSecretActions）复用导出的
+ * decryptAccountSecret，AAD、缓存 key 与锁定判定只有这一份实现。
+ * 「其他」凭据（R89）整组为 JSON 数组密文，进入详情时解密用于展示 / 复制。
+ *
  * 解密失败统一文案不区分「密文损坏 / 版本不匹配 / AAD 不匹配」，不暴露 GCM 细节。
  */
 
 /** 解密失败统一文案：与 vaultCrypto.decryptField 抛出的一致（PRD §10.6） */
 const DECRYPT_FAILED_HINT = '无法解密该字段，请检查备份或重新保存';
 
-/** 缓存 key 与 vaultSession 注释里的约定保持一致：account:{id}:{field} */
-const secretCacheKey = (accountId: number, field: VaultSecretFieldName): string => `account:${accountId}:${field}`;
+/**
+ * 缓存 key：`account:{id}:{field}:{ct 前 32 位}`。
+ *
+ * 必须把密文身份纳入 key：保存新密码 / 新其他凭据后会立即重拉详情，若 key 只有
+ * `account:{id}:{field}`，60 秒内会命中保存前的旧明文，界面继续显示旧值（R87 / R89
+ * 的缓存一致性缺陷）。密文变化 → key 变化 → 自然未命中并重新解密；
+ * 同一密文多次显示 / 复制仍命中缓存，保留 60 秒 TTL 的初衷。
+ */
+export const accountSecretCacheKey = (accountId: number, field: VaultSecretFieldName, ct: string): string =>
+  `account:${accountId}:${field}:${ct.slice(0, 32)}`;
 
-type SecretDecryptResultType =
+export type SecretDecryptResultType =
   | { status: 'ok'; value: string }
   /** 该字段没有密文（未填写，如第三方登录账号没有密码） */
   | { status: 'empty' }
@@ -35,7 +54,13 @@ type SecretDecryptResultType =
   | { status: 'locked' }
   | { status: 'error'; message: string };
 
-const decryptSecret = async (
+/**
+ * 单字段按需解密（详情 hook 与列表 / 卡片动作共用）。
+ *
+ * 缓存命中直接返回，避免「显示后复制」重复跑 WebCrypto；未解锁返回 locked，
+ * 调用方据此提示而不发起任何请求 / 不渲染明文。
+ */
+export const decryptAccountSecret = async (
   accountId: number,
   field: VaultSecretFieldName,
   cipher: VaultSecretField | null | undefined
@@ -44,7 +69,7 @@ const decryptSecret = async (
     return { status: 'empty' };
   }
 
-  const cacheKey = secretCacheKey(accountId, field);
+  const cacheKey = accountSecretCacheKey(accountId, field, cipher.ct);
   const cached = readCachedSecret(cacheKey);
   if (cached !== null) {
     return { status: 'ok', value: cached };
@@ -80,6 +105,11 @@ export type AccountSecretActionsType = {
   totpPending: boolean;
   totpError: string | null;
   loadTotp: () => Promise<void>;
+  /** 「其他」凭据明文（整体解密后解析出的数组）；null 表示没有密文或尚未加载 */
+  other: AccountOtherCredentialType[] | null;
+  otherPending: boolean;
+  otherError: string | null;
+  loadOther: () => Promise<void>;
 };
 
 /**
@@ -97,16 +127,25 @@ export const useAccountSecretDecrypt = (
   const [totp, setTotp] = useState<TotpPayloadType | null>(null);
   const [totpPending, setTotpPending] = useState(false);
   const [totpError, setTotpError] = useState<string | null>(null);
+  const [other, setOther] = useState<AccountOtherCredentialType[] | null>(null);
+  const [otherPending, setOtherPending] = useState(false);
+  const [otherError, setOtherError] = useState<string | null>(null);
 
   // 复制密码二次确认（PRD §7.3）：守卫状态 + 待渲染的确认弹窗
   const { guard: guardCopyPassword, confirmDialog: copyPasswordConfirmDialog } = useCopyPasswordGuard();
 
-  // 账号切换（如从「登录方式」跳转到另一个账号，详情页复用同一组件实例）时清空上一个
-  // 账号的明文，避免残留他人密码。用 React 官方的「prop 变化时调整 state」写法：
-  // 渲染期内 setState 会立即以新值重渲染，不产生中间 commit，也无 effect 级联渲染。
-  const [loadedAccountId, setLoadedAccountId] = useState(accountId);
-  if (loadedAccountId !== accountId) {
-    setLoadedAccountId(accountId);
+  // 账号切换（如从「登录方式」跳转到另一个账号，详情页复用同一组件实例）或密文变化
+  // （保存了新密码 / TOTP / 其他凭据后重拉详情）时清空已解密的明文，避免继续展示旧值。
+  // 用 React 官方的「prop 变化时调整 state」写法：渲染期内 setState 会立即以新值
+  // 重渲染，不产生中间 commit，也无 effect 级联渲染。
+  // 只取密文 ct 做签名：备注明文变化、非敏感字段变化不会误清已显示的密码。
+  const secretsSignature = secrets
+    ? [secrets.password?.ct ?? '', secrets.totp?.ct ?? '', secrets.other?.ct ?? ''].join('|')
+    : '';
+  const stateSignature = `${accountId}|${secretsSignature}`;
+  const [loadedStateSignature, setLoadedStateSignature] = useState(stateSignature);
+  if (loadedStateSignature !== stateSignature) {
+    setLoadedStateSignature(stateSignature);
     setPassword(null);
     setPasswordVisible(false);
     setPasswordPending(false);
@@ -114,6 +153,9 @@ export const useAccountSecretDecrypt = (
     setTotp(null);
     setTotpPending(false);
     setTotpError(null);
+    setOther(null);
+    setOtherPending(false);
+    setOtherError(null);
   }
 
   const revealPassword = useCallback(async () => {
@@ -124,7 +166,7 @@ export const useAccountSecretDecrypt = (
 
     setPasswordPending(true);
     setPasswordError(null);
-    const result = await decryptSecret(accountId, 'password', secrets?.password);
+    const result = await decryptAccountSecret(accountId, 'password', secrets?.password);
     setPasswordPending(false);
 
     if (result.status === 'ok') {
@@ -157,7 +199,7 @@ export const useAccountSecretDecrypt = (
       }
 
       setPasswordPending(true);
-      const result = await decryptSecret(accountId, 'password', secrets?.password);
+      const result = await decryptAccountSecret(accountId, 'password', secrets?.password);
       setPasswordPending(false);
 
       if (result.status === 'ok') {
@@ -180,7 +222,7 @@ export const useAccountSecretDecrypt = (
   const loadTotp = useCallback(async () => {
     setTotpPending(true);
     setTotpError(null);
-    const result = await decryptSecret(accountId, 'totp', secrets?.totp);
+    const result = await decryptAccountSecret(accountId, 'totp', secrets?.totp);
     setTotpPending(false);
 
     if (result.status === 'ok') {
@@ -199,6 +241,29 @@ export const useAccountSecretDecrypt = (
     setTotpError(result.message);
   }, [accountId, secrets]);
 
+  const loadOther = useCallback(async () => {
+    setOtherPending(true);
+    setOtherError(null);
+    const result = await decryptAccountSecret(accountId, 'other', secrets?.other);
+    setOtherPending(false);
+
+    if (result.status === 'ok') {
+      try {
+        setOther(parseOtherCredentials(result.value));
+      } catch {
+        // 解密成功但载荷不是合法 JSON 数组：按「无法解密」处理，不暴露解析细节
+        setOtherError(DECRYPT_FAILED_HINT);
+      }
+      return;
+    }
+    if (result.status === 'empty' || result.status === 'locked') {
+      // 没有其他凭据密文 / 已锁定：空态由组件展示，不伪造条目
+      setOther(null);
+      return;
+    }
+    setOtherError(result.message);
+  }, [accountId, secrets]);
+
   return {
     password,
     passwordVisible,
@@ -212,5 +277,9 @@ export const useAccountSecretDecrypt = (
     totpPending,
     totpError,
     loadTotp,
+    other,
+    otherPending,
+    otherError,
+    loadOther,
   };
 };

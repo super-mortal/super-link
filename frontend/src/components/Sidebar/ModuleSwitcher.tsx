@@ -52,7 +52,7 @@ export const ModuleSwitcher = observer(() => {
   // 点当前模块等同于清除标签筛选；切到另一个模块时 store.setModule 会一并重置筛选与批量选择状态
   const selectModule = (key: ModuleKey) => {
     // 账号库需要解锁、且是独立路由：点它跳 /accounts，不走 store.module
-    // （ModuleList 的表格与三种布局暂不支持 accounts，后续任务接入）
+    // （账号库使用独立路由与布局，不复用通用 ModuleList）
     if (key === 'accounts') {
       // 独立路由同样计入「上次停留的板块」（refinements-v0.1.3 R16）
       writeActiveModule('accounts');

@@ -32,7 +32,7 @@ let dek: CryptoKey | null = null;
 let unlockedAt: number | null = null;
 /** 最近一次用户活动时间戳（毫秒），自动锁定据此计算空闲时长 */
 let lastActivityAt = 0;
-/** 解密结果缓存：key 由调用方约定（例如 `account:12:password`），value 为明文 */
+/** 解密结果缓存：key 由调用方约定（例如 `account:12:password:<ct>`），value 为明文 */
 const secretCache = new Map<string, SecretCacheEntryType>();
 
 /** 取当前 DEK；未解锁返回 null。调用方必须自己处理 null（不要缓存这个引用） */
@@ -102,4 +102,21 @@ export const readCachedSecret = (key: string): string | null => {
     return null;
   }
   return entry.value;
+};
+
+/**
+ * 使某个账号的全部解密缓存失效（保存密码 / TOTP / 其他凭据后调用）。
+ *
+ * 为什么需要显式失效：缓存 key 含密文本身（见 accountSecretCacheKey），改密后
+ * 新密文自然不会命中旧条目；但用户可能在同一会话内重新保存出相同内容、或保存失败
+ * 后回滚，显式清掉可避免任何「保存成功却仍读到旧明文」的路径。按账号 id 前缀删除，
+ * 覆盖 password / totp / notes / other 全部字段。
+ */
+export const invalidateAccountSecrets = (accountId: number) => {
+  const prefix = `account:${accountId}:`;
+  for (const key of [...secretCache.keys()]) {
+    if (key.startsWith(prefix)) {
+      secretCache.delete(key);
+    }
+  }
 };

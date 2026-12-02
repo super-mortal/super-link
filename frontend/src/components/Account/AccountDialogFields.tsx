@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, KeyRound } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
@@ -13,6 +13,12 @@ import {
 } from '@/components/ui/combobox.tsx';
 import { AccountFormField } from '@/components/Account/AccountFormField.tsx';
 import { generatePassword } from '@/lib/vaultCrypto.ts';
+import {
+  MAX_OTHER_CREDENTIALS,
+  MAX_OTHER_LABEL_LENGTH,
+  MAX_OTHER_VALUE_LENGTH,
+  type OtherCredentialDraftType,
+} from '@/lib/accountOther.ts';
 
 /**
  * 账号弹窗（AccountDialog）的四段表单字段（PRD §10.2）。
@@ -316,7 +322,7 @@ export const TotpFields = ({
   );
 };
 
-/** 第四段：备注（加密保存，保留换行） */
+/** 第四段：备注（明文保存，保留换行） */
 export const NotesField = ({
   values,
   onChange,
@@ -341,4 +347,92 @@ export const NotesField = ({
       disabled={disabled}
     />
   </AccountFormField>
+);
+
+export type OtherCredentialDraftPatchType = Partial<Pick<OtherCredentialDraftType, 'label' | 'value'>>;
+
+/**
+ * 「其他」凭据行内编辑列表（R89）：新建与编辑账号共用，随「保存账号」一起提交。
+ * 只做受控渲染，草稿状态、校验与加密都在 AccountDialog。
+ */
+export const OtherCredentialsFields = ({
+  drafts,
+  errors,
+  disabled,
+  onAdd,
+  onUpdate,
+  onRemove,
+}: {
+  drafts: OtherCredentialDraftType[];
+  /** 按行 key 保存的就地校验错误（标签 / 内容必填与长度） */
+  errors: Record<string, string | null>;
+  disabled: boolean;
+  onAdd: () => void;
+  onUpdate: (key: string, patch: OtherCredentialDraftPatchType) => void;
+  onRemove: (key: string) => void;
+}) => (
+  <div className="flex flex-col gap-2.5">
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-muted-foreground text-xs">
+        共 {drafts.length} / {MAX_OTHER_CREDENTIALS} 条
+      </span>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={onAdd}
+        disabled={disabled || drafts.length >= MAX_OTHER_CREDENTIALS}
+      >
+        <Plus />
+        添加
+      </Button>
+    </div>
+
+    {drafts.length === 0 ? (
+      <p className="text-muted-foreground text-xs">还没有其他凭据，可添加 API Key、恢复码、PIN 等。</p>
+    ) : null}
+
+    {drafts.map((draft) => (
+      <div key={draft.key} className="flex flex-col gap-2 rounded-md border p-2.5 sm:flex-row sm:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row">
+          <Input
+            value={draft.label}
+            onChange={(event) => onUpdate(draft.key, { label: event.target.value })}
+            maxLength={MAX_OTHER_LABEL_LENGTH}
+            placeholder="标签，如 API Key"
+            aria-label="其他凭据标签"
+            aria-invalid={errors[draft.key] ? true : undefined}
+            disabled={disabled}
+            className="sm:w-44"
+          />
+          <Input
+            value={draft.value}
+            onChange={(event) => onUpdate(draft.key, { value: event.target.value })}
+            maxLength={MAX_OTHER_VALUE_LENGTH}
+            placeholder="内容，如 API Key、恢复码、PIN"
+            aria-label="其他凭据内容"
+            disabled={disabled}
+            className="min-w-0 flex-1"
+          />
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground hover:text-destructive size-8 shrink-0"
+          onClick={() => onRemove(draft.key)}
+          disabled={disabled}
+          aria-label="删除其他凭据"
+        >
+          <Trash2 />
+        </Button>
+        {errors[draft.key] ? <p className="text-destructive text-xs sm:basis-full">{errors[draft.key]}</p> : null}
+      </div>
+    ))}
+
+    <p className="text-muted-foreground text-xs">
+      标签可重复（建议区分）；最多 {MAX_OTHER_CREDENTIALS} 条，标签 ≤ {MAX_OTHER_LABEL_LENGTH} 字、内容 ≤{' '}
+      {MAX_OTHER_VALUE_LENGTH} 字
+    </p>
+  </div>
 );

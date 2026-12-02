@@ -15,7 +15,7 @@
 ## 1. 这是什么
 
 - `link-agent` 是 super-link 的服务器监控 Agent，静态二进制、无运行时依赖，由 systemd 托管。
-- Agent 启动后**主动连接 Hub** 并保持长连接；Hub 每 2 分钟在连接上下发一次采集指令，Agent 采集后**主动上报** CPU、内存、磁盘、网络、负载、开机时长与 Docker 数据。
+- Agent 启动后**主动连接 Hub** 并保持长连接；Hub 每 2 分钟在连接上下发一次采集指令，Agent 采集后**主动上报** CPU、内存、磁盘（仅根文件系统 `/`，immutable 系统为 `/sysroot`）、网络、负载、开机时长与 Docker 数据。
 - Hub 地址：`__HUB_URL__`
 - Agent Token：由用户在 super-link「添加服务器 / 重置 Token」弹窗中获取，服务端只保存哈希，明文只展示一次。
 
@@ -117,8 +117,9 @@ journalctl -u link-agent -n 50 --no-pager
 然后回到 super-link「服务器」页面确认：
 
 - 该服务器状态变为「在线」；
-- 基本信息中出现系统、内核、CPU 核数、内存总量；
-- 2 分钟内出现首批指标（CPU / 内存 / 磁盘 / 网络）与 Docker 数据。
+- 基本信息中出现系统、内核、CPU 核数、内存总量、磁盘总量；
+- 2 分钟内出现首批指标（CPU / 内存 / 磁盘 / 网络）与 Docker 数据；
+- 磁盘只显示根文件系统 `/` 的用量（immutable 系统为 `/sysroot`），其他挂载点不上报。
 
 ## 5. 升级与重装
 
@@ -157,7 +158,7 @@ sudo systemctl daemon-reload
 - Agent Token 是敏感凭据：只在安装命令中使用，不要写入脚本、日志、工单或聊天记录；
 - 配置文件 `/etc/link-agent/config` 必须保持 `600`、属主 `root`；
 - 排查问题时如果日志中出现 Token，先脱敏再发送；
-- 本文档不包含任何真实 Token，Hub 下发的也只是模板。
+- 本文档不包含任何真实 Token，Hub 返回的也只是模板。
 
 ## 9. 收集排查信息
 

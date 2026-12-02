@@ -130,7 +130,7 @@ APP_UPDATE_CHECK=true          # 设为 false 后关于页不再请求 GitHub
 
 ## 服务器监控
 
-super-link 内置服务器监控模块（PRD：[docs/prd/server.md](docs/prd/server.md)），用来集中查看多台自托管机器的运行状况。架构为 Hub（super-link 后端）+ link-agent（被监控机上的 Go 静态二进制守护进程）：agent 主动外连 Hub 并保持长连接，每 5 分钟回传一次指标，NAT 后无需公网 IP，也不依赖 SSH 凭据。列表页展示在线 / 离线 / 已暂停 / 等待连接四态与 CPU / 内存 / 磁盘概览，详情页提供趋势图表、各挂载点磁盘用量与 Docker 容器资源占用；历史明细保留 30 天。
+super-link 内置服务器监控模块（PRD：[docs/prd/server.md](docs/prd/server.md)），用来集中查看多台自托管机器的运行状况。架构为 Hub（super-link 后端）+ link-agent（被监控机上的 Go 静态二进制守护进程）：agent 主动外连 Hub 并保持长连接，Hub 每 2 分钟在连接上触发一次采集，agent 采集后主动上报，NAT 后无需公网 IP，也不依赖 SSH 凭据。列表页展示在线 / 离线 / 已暂停 / 等待连接四态与 CPU / 内存 / 磁盘概览（含核数、内存总量、磁盘总量），详情页提供趋势图表、根文件系统磁盘用量、Docker 容器资源占用与备注；历史明细保留 30 天。
 
 接入一台被监控的 Linux 机器：在「添加服务器」弹窗内填入名称与分组，生成后会给出含 Token 的一行安装命令，一键复制到被监控机执行即可（自动识别 amd64 / arm64 架构、下载二进制并校验 SHA-256、注册为 systemd 服务 `link-agent.service`，开机自启、崩溃自动重启）：
 
@@ -139,6 +139,8 @@ curl -fsSL "<Hub 地址>/content/install-agent" | sudo bash -s -- --hub-url "<Hu
 ```
 
 - 重装或更换机器：在详情页「重置 Token」，弹窗会给出含新 Token 的完整命令
+- 详情页「接入信息」提供「复制安装命令 / 复制 AI 提示词」：本次会话刚添加 / 重置过可直接复制真实内容；刷新或换会话后需重置 Token 才能再次生成（旧 Token 立即失效）
+- AI 安装指南地址：`<Hub 地址>/content/install-agent-guide.md`（不含 Token，可直接交给 AI 助手执行，由其完成系统 / 架构 / 权限 / 连通性判断、安装、验证与排错）
 - agent 侧细节（配置项、指标口径、构建方式）见 [agent/README.md](agent/README.md)
 
 发布产物：推送 `vX.Y.Z` tag 时，CI 除 Docker 镜像外还会交叉编译 `link-agent-linux-amd64` / `link-agent-linux-arm64` 及同名 `.sha256` 校验文件，挂同一 GitHub Release；agent 版本随主版本，不做独立版本线。

@@ -3,8 +3,9 @@
 super-link 服务器监控模块的被监控端守护进程（PRD：`../docs/prd/server.md` §5.2 / 决策 D2 / D11）。
 
 Go 编写的静态单二进制、零第三方依赖，由 systemd 托管（开机自启、崩溃自动重启）。
-agent 启动后主动外连 Hub 并保持长连接（长轮询语义），按 Hub 下发的采集指令回传
-本机指标快照（CPU / 内存 / 磁盘 / 网络 / 负载 / 开机时长 / Docker 容器）。
+agent 启动后主动外连 Hub 并保持长连接（长轮询语义），Hub 每 2 分钟在连接上触发
+一次采集指令，agent 采集后主动回传本机指标快照（CPU / 内存 / 根文件系统磁盘 /
+网络 / 负载 / 开机时长 / Docker 容器）。
 
 ## 目录结构
 
@@ -18,7 +19,7 @@ agent 启动后主动外连 Hub 并保持长连接（长轮询语义），按 Hu
 | `ip.go` | IP 采集：`/proc/net/fib_trie` 解析默认路由（0.0.0.0/0）对应的本机 IPv4（Local 表 `/32 host LOCAL` 且非 127.x；零 exec，失败降级空串） |
 | `cpu.go` | CPU 采集器：`/proc/stat` 两次采样增量（首采样报 0、计数器重置重建基线，PRD §5.3 口径） |
 | `memory.go` | 内存 / Swap 采集器：`/proc/meminfo`（gopsutil Used 口径 + buff/cache + Swap） |
-| `disk.go` | 磁盘采集器：`df -P -k` 拿数字 + `/proc/self/mountinfo` 拿 fstype 与 major:minor（排除清单 + bind mount 去重） |
+| `disk.go` | 磁盘采集器：`df -P -k` 拿数字 + `/proc/self/mountinfo` 拿 fstype；**只保留 mountpoint 为 `/` 的根文件系统**（immutable 系统如 Fedora Silverblue 回退 `/sysroot`），其余挂载点（NFS / CSI / bind / docker 的 `/etc/hosts` 等）一律不上报（R64） |
 | `network.go` | 网络采集器：`/proc/net/dev` 增量 ÷ 实际间隔得速率（NICS 白/黑名单预留扩展点） |
 | `load.go` | 负载采集器：`/proc/loadavg` 前三列 |
 | `uptime.go` | 开机时长采集器：`/proc/uptime` 第一列 |
@@ -28,6 +29,7 @@ agent 启动后主动外连 Hub 并保持长连接（长轮询语义），按 Hu
 | `cpu_test.go` / `memory_test.go` / `disk_test.go` / `network_test.go` / `load_test.go` / `uptime_test.go` / `system_test.go` / `docker_test.go` / `protocol_test.go` / `ip_test.go` | 纯函数单测（fixture 字符串，不依赖真实 `/proc`；docker_test 用 httptest 注入 BaseURL，不碰真实 socket；protocol_test 用 httptest 模拟 Hub 验证指令→回传闭环 / 结束行语义 / 401 停止 / 403 退避 / 保活跳过 / 信封 ok:false；ip_test 覆盖 fib_trie fixture 解析与降级） |
 | `link-agent.service` | systemd unit 模板（与 `install-agent.sh` 内嵌 unit 一致，改一边必须改另一边） |
 | `install-agent.sh` | 被监控机安装脚本（单一事实源，Hub 经 `/content/install-agent` 下发） |
+| `install-agent-guide.md` | AI 安装指南（单一事实源，Hub 经 `/content/install-agent-guide.md` 下发；正文用 `__HUB_URL__` 占位、不含 Token） |
 
 采集器全部经标准库读 `/proc` 与执行 `df`，**不写 `//go:build linux`**：Windows
 开发机上 `go vet` / `go test` / 交叉编译均可通过，非 Linux 运行期因数据源缺失
@@ -71,7 +73,7 @@ gofmt -l . && go vet ./... && go test ./...
 | `AGENT_TOKEN` | `AGENT_TOKEN` | 是 | 本机 Agent Token（只走 `X-Agent-Token` 请求头，添加 / 重置时完整展示一次） |
 
 缺失必填项时 agent 报错退出（中文错误信息，`journalctl -u link-agent` 可见）。
-其它默认值（采集周期 300s、长轮询连接超时 70s、普通请求超时 30s）见
+其它默认值（采集周期 120s（2 分钟）、长轮询连接超时 70s、普通请求超时 30s）见
 `config.go` 的 `DefaultConfig()`。注意 `ConnectTimeout` 当前未被 HTTP 客户端
 使用：task19 起客户端不设总超时（长轮询 50s 级，总超时只会误杀健康连接），
 取消一律走请求级 context，理由见 `newHTTPClient` 注释。

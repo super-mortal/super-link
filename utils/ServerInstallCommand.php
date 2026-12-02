@@ -20,7 +20,7 @@ class ServerInstallCommand
 	 * 架构（amd64 / arm64）、下载对应 link-agent 静态二进制、写入
 	 * /etc/link-agent/config（HUB_URL 与 AGENT_TOKEN）并注册 systemd 服务。
 	 * /content/install-agent 由 Apache rewrite 转发到 api/index.php（PRD §5.2），
-	 * 该内容路由的注册与脚本实体在后续任务完成。
+	 * 内容路由由 InstallAgentController 承接，脚本实体为仓库根 agent/install-agent.sh。
 	 *
 	 * Token 直接嵌入命令无需 shell 转义：base64url 字符集（字母 / 数字 / - / _）
 	 * 不含 shell 特殊字符，双引号内可安全传递——这正是 Token 选 base64url 而非

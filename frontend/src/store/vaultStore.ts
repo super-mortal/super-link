@@ -284,9 +284,9 @@ class VaultStore {
   };
 
   /**
-   * TODO(后续任务)：PRD §7.2 还要求「退出登录 / 切换用户」立即清空 DEK。
-   * 目前没有在 mainStore.logOut 里回调本 store（会造成 mainStore → vaultStore 循环依赖），
-   * 待设置页 / 用户菜单接入账号库后再在退出流程里显式调用 lock()。
+   * PRD §7.2 要求「退出登录 / 切换用户」立即清空 DEK。
+   * mainStore.logOut 目前不回调本 store（避免 mainStore → vaultStore 循环依赖），
+   * 退出流程需显式调用本 store 的 lock()。
    */
 
   /* ----------------------------- 初始化 ----------------------------- */

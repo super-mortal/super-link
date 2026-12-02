@@ -55,7 +55,7 @@ class ServersGetController implements ControllerInterface
 		// 侧栏分组计数（PRD §5.5）：按搜索命中全集统计，不受当前分组筛选影响——
 		// 点了「公司」之后其他分组的计数仍在，用户才知道筛选之外还有什么。
 		// 键集合取自 server_groups 字典：字典内的分组全部返回（为 0 也返回），
-		// 设置页新增的动态分组不会再被静默丢弃
+		// 侧栏新建的动态分组不会再被静默丢弃
 		$group_counts = array_fill_keys($group_names, 0);
 		foreach ($rows as $row) {
 			$group_name = (string)($row['group_name'] ?? '');

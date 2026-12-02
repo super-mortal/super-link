@@ -336,7 +336,7 @@ return [
 		// 凭 X-Agent-Token 认证。connect 为长轮询（请求保持数十秒，Hub 经此
 		// 下发采集指令），report 回传快照。两者均已加入 bootstrap 的 session
 		// 跳过、DatabaseMigrations 的 migrate 跳过，以及认证 / CSRF 中间件
-		// 豁免名单（类文件由后续任务创建，::class 不会触发 autoload）
+		// 豁免名单（::class 只引用类名，不会触发 autoload）
 		'agent' => [
 			'connect' => [
 				'GET' => AgentConnectController::class,

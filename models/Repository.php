@@ -816,7 +816,7 @@ class Repository
 	 * 账号分组列表（含每组账号数量，refinements-v0.1.2 §3.1）
 	 *
 	 * 与 getAccountGroups() 分开：后者被账号列表 / 导出复用，只读 id 与 name；
-	 * 这里多算一次 count，供设置页「分组」卡片展示与删除前拦截使用。
+	 * 这里多算一次 count，供旧分组字典端点返回计数使用（账号库界面已无分组入口，R51）。
 	 * 用 LEFT JOIN + GROUP BY 而不是相关子查询，分组数量个位数时成本可忽略。
 	 */
 	public function getAccountGroupsWithCounts(): array

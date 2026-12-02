@@ -16,7 +16,7 @@ const unlockSchema = z.object({
 
 type UnlockFormValues = z.infer<typeof unlockSchema>;
 
-/** 自动锁定说明文案；账号库设置页（后续任务）也会复用同一口径 */
+/** 自动锁定说明文案；锁定页与「设置 → 账号库」的锁定卡片共用同一口径 */
 export const formatAutoLockText = (minutes: number): string =>
   minutes > 0 ? `闲置 ${minutes} 分钟自动锁定，刷新页面也会立即锁定` : '已关闭自动锁定，刷新页面仍会立即锁定';
 

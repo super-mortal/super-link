@@ -488,7 +488,7 @@ class ServerBackupRestorer
 	 * 执行用：字典外分组名按需建组，返回是否真的新建
 	 *
 	 * 走 Repository::createServerGroup()（sort = MAX(sort) + 1，追加到字典末尾），
-	 * 与设置页添加分组同一入口，排序值稳定且不依赖名字哈希。新建后同步进
+	 * 与侧栏「新建分组」同一入口，排序值稳定且不依赖名字哈希。新建后同步进
 	 * $group_names，避免同一分组名在一次恢复里重复建组撞 UNIQUE 约束。
 	 */
 	private function ensureServerGroup(string $group_name, array &$group_names): bool

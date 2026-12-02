@@ -6,9 +6,8 @@ import { useUrlState } from '@/hooks/useUrlState.ts';
  * 在 `useUrlState` 基础上新增 `platform` 参数（平台标签名，精确筛选）。
  *
  * `page` / `per-page` / `sort` / `order` / `search` 继续复用同一套参数。
- * 分组筛选入口已移除（refinements-v0.1.2 §4.5）：分组只在「设置 → 分组」维护、
- * 在卡片徽章行展示，因此这里不再读写 `group` URL 参数（后端
- * `GET /api/accounts?group=` 参数保留，界面不再有入口）。
+ * 账号分组入口已整体移除（refinements-v0.1.2 §4.5 / v0.1.3-2 R51），因此这里
+ * 不再读写 `group` URL 参数（后端 `GET /api/accounts?group=` 参数保留，界面无入口）。
  * 账号库**不写入** `tag`：它不使用书签 / Skill 的标签体系（PRD §5.1.1）。
  * URL 是筛选条件的唯一来源，组件不各自存一份筛选状态。
  */

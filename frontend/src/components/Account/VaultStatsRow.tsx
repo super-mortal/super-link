@@ -18,7 +18,7 @@ const STAT_ITEMS = [
   { key: 'platforms', label: '平台数', icon: Layers },
 ] as const;
 
-/** 三列统计条：锁定页、后续的账号列表空态都可复用 */
+/** 三列统计条：锁定页使用，数量来自 GET /api/accounts/stats（R91） */
 export const VaultStatsRow = ({ stats }: { stats: VaultStatsType }) => (
   <dl className="grid grid-cols-3 gap-2">
     {STAT_ITEMS.map(({ key, label, icon: Icon }) => (

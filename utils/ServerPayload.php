@@ -186,7 +186,7 @@ class ServerPayload
 		$group = trim($value);
 
 		if ([] !== $group_names && !in_array($group, $group_names, true)) {
-			throw new ValidationException("分组「{$group}」不存在，请先在设置 → 分组中添加", 400);
+			throw new ValidationException("分组「{$group}」不存在，请先在服务器侧栏的分组菜单中新建分组", 400);
 		}
 
 		return $group;

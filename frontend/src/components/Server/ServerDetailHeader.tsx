@@ -1,7 +1,7 @@
 import { Clock, Pause, Pencil, Play, RotateCw, Server, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { ServerStatusBadge } from '@/components/Server/ServerStatusBadge.tsx';
-import { formatServerLastReport, formatServerUptime } from '@/lib/serverFormat.ts';
+import { formatServerCapacity, formatServerLastReport, formatServerUptime } from '@/lib/serverFormat.ts';
 import type { ServerMetricsPointType, ServerWithStatusType } from '@/lib/types.ts';
 
 type ServerDetailHeaderProps = {
@@ -12,6 +12,11 @@ type ServerDetailHeaderProps = {
    * 为 null，头部不渲染这两项（PRD §5.5「在线时展示」）。
    */
   snapshot: ServerMetricsPointType | null;
+  /**
+   * 内存总量（指标序列最新点的 mem_total，R65 / D3）：规格属静态信息，不受在线态门控，
+   * 离线时保留最后回传值；null（从未回传 / 无快照）时显示「内存 —」。
+   */
+  memTotal: number | null;
   /** 四个操作：编辑 / 重置 Token / 删除打开对应弹窗，暂停 / 恢复是直接动作（task15 接线到 store） */
   onEdit: () => void;
   onTogglePause: () => void;
@@ -20,15 +25,17 @@ type ServerDetailHeaderProps = {
 };
 
 /**
- * 系统信息行：发行版 · CPU 核数 · IP，原型 acc-detail-id 第一行。
+ * 系统信息行：发行版 · CPU 核数 · 内存总量 · IP，原型 acc-detail-id 第一行。
  * 开机时长不放这一行（refinements §3）：长 IP / 长主机名换行时会把时长挤到独立一行，
  * 与下方负载 / 最后回传错位；统一收进第二行由 flex-wrap 按序换行。
  */
-const ServerSystemLine = ({ server }: { server: ServerWithStatusType }) => (
+const ServerSystemLine = ({ server, memTotal }: { server: ServerWithStatusType; memTotal: number | null }) => (
   <p className="text-muted-foreground mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
     <span className="break-all">{server.os_name}</span>
     <span aria-hidden="true">·</span>
     <span>{server.cpu_cores ? `${server.cpu_cores} 核` : '—'}</span>
+    <span aria-hidden="true">·</span>
+    <span className="whitespace-nowrap">内存 {formatServerCapacity(memTotal)}</span>
     <span aria-hidden="true">·</span>
     <span className="font-mono break-all">{server.ip_address}</span>
   </p>
@@ -43,6 +50,7 @@ const ServerSystemLine = ({ server }: { server: ServerWithStatusType }) => (
 export const ServerDetailHeader = ({
   server,
   snapshot,
+  memTotal,
   onEdit,
   onTogglePause,
   onResetToken,
@@ -66,7 +74,7 @@ export const ServerDetailHeader = ({
             <ServerStatusBadge status={server.status} size="lg" />
           </div>
 
-          <ServerSystemLine server={server} />
+          <ServerSystemLine server={server} memTotal={memTotal} />
 
           {/* 第二行元信息：运行时长 · 负载 · 最后回传（refinements §3 同排对齐）。
               运行时长用 whitespace-nowrap 保持图标与文字不被拆开；整行 flex-wrap 保证

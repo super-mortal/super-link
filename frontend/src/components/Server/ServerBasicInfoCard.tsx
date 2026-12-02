@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.tsx';
 import { formatAccountDate } from '@/lib/accountFormat.ts';
+import { formatServerCapacity } from '@/lib/serverFormat.ts';
 import type { ServerWithStatusType } from '@/lib/types.ts';
 
 /** 信息行：标签左、值右，值可换行截断（原型 .info-row） */
@@ -48,6 +49,10 @@ type ServerBasicInfoCardProps = {
   server: ServerWithStatusType;
   /** Hub 自身版本（app-info 的 installed_version）；null = 尚未加载，不做版本对比 */
   hubVersion: string | null;
+  /** 内存总量（指标序列最新点 mem_total，R65 / D3）；null = 无快照，显示「—」 */
+  memTotal: number | null;
+  /** 磁盘总量（根盘 total，R65 / D3）；null = 无快照，显示「—」 */
+  diskTotal: number | null;
 };
 
 /**
@@ -57,7 +62,7 @@ type ServerBasicInfoCardProps = {
  * Agent 版本落后提示（决策 D12，原型未覆盖、按 PRD 补齐）：agent 版本与 Hub 版本不一致且落后时，
  * 在卡内给出琥珀色升级提示；升级方式为重跑安装命令 / 重置 Token 后重装（见接入信息卡与头部按钮）。
  */
-export const ServerBasicInfoCard = ({ server, hubVersion }: ServerBasicInfoCardProps) => {
+export const ServerBasicInfoCard = ({ server, hubVersion, memTotal, diskTotal }: ServerBasicInfoCardProps) => {
   const agentBehind = isAgentVersionBehind(server.agent_version, hubVersion);
 
   return (
@@ -72,6 +77,8 @@ export const ServerBasicInfoCard = ({ server, hubVersion }: ServerBasicInfoCardP
           <span className="font-mono text-xs">{server.kernel || '—'}</span>
         </InfoRow>
         <InfoRow label="CPU">{server.cpu_cores ? `${server.cpu_cores} 核` : '—'}</InfoRow>
+        <InfoRow label="内存">{formatServerCapacity(memTotal)}</InfoRow>
+        <InfoRow label="磁盘">{formatServerCapacity(diskTotal)}</InfoRow>
         <InfoRow label="地址">
           <span className="font-mono break-all">{server.ip_address || '—'}</span>
         </InfoRow>

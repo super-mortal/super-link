@@ -162,6 +162,18 @@ export const ServerDetailPage = observer(() => {
    */
   const disks = store.servers.find((item) => item.id === serverID)?.disks ?? [];
 
+  /**
+   * 规格展示（task6 / R65 / D3）：内存总量取指标序列最新点（mem_total），磁盘取根盘
+   * 总量——R64 后 agent 只上报根盘，找不到 `/` 时回退用量最大的挂载点（与原型同口径）。
+   * 规格属于静态信息，不随在线态门控：离线时展示最后一次回传值；从未回传则为 null，
+   * 由 formatServerCapacity 统一显示「—」。
+   */
+  const memTotal = latestPoint?.mem_total ?? null;
+  const rootDisk =
+    disks.find((disk) => disk.mount === '/') ??
+    (disks.length > 0 ? disks.reduce((top, disk) => (disk.total > top.total ? disk : top)) : null);
+  const diskTotal = rootDisk?.total ?? null;
+
   // 切换服务器（/servers/1 → /servers/2）先清掉上一台的数据，避免头部 / 图表闪现旧内容。
   // 单独一个 effect：轮询 effect 还依赖 range，若把清屏合并在里面，切换 range 会连带
   // 清掉 detail、触发整页加载骨架
@@ -304,6 +316,7 @@ export const ServerDetailPage = observer(() => {
               <ServerDetailHeader
                 server={detail.server}
                 snapshot={snapshot}
+                memTotal={memTotal}
                 onEdit={() => setEditOpen(true)}
                 onTogglePause={() => void handleTogglePause()}
                 onResetToken={() => setResetTokenOpen(true)}
@@ -338,7 +351,12 @@ export const ServerDetailPage = observer(() => {
                 </div>
 
                 <div className="flex flex-col gap-4">
-                  <ServerBasicInfoCard server={detail.server} hubVersion={store.appInfo?.installed_version ?? null} />
+                  <ServerBasicInfoCard
+                    server={detail.server}
+                    hubVersion={store.appInfo?.installed_version ?? null}
+                    memTotal={memTotal}
+                    diskTotal={diskTotal}
+                  />
                   {/* 接入信息卡：外层 div 提供滚动锚点（列表卡片「查看接入指引 →」跳转目标，
                       refinements §4.1）；scroll-mt 避免滚动后卡片顶边贴死容器 */}
                   <div ref={installCardRef} id="server-install-card" className="scroll-mt-4">

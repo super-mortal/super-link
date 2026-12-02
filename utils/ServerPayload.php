@@ -114,9 +114,9 @@ class ServerPayload
 	 *
 	 * $group_names 为 server_groups 字典里的分组名称列表（来自
 	 * Repository::getServerGroups()）：传字典外的分组名一律 400，不静默回落。
-	 * 未传分组时 group_name 留空串：新增接口由 Repository::createServer() 取
-	 * sort 最小的分组补齐；备份恢复（ServerBackupRestorer）显式禁用该回落，
-	 * 按未分组（空串）原样建回（refinements-v0.1.4-1 R92）。
+	 * 未传分组时 group_name 留空串，即「未分组」（refinements-v0.1.4-1 R74 / D4）：
+	 * 分组是可选字段，新增接口不再回落字典中 sort 最小的分组；备份恢复同样按
+	 * 原值写回（R92：空分组按未分组建回）。
 	 *
 	 * 传空数组表示不做字典校验，仅允许服务器备份恢复使用：§3.4 要求恢复时遇到
 	 * 字典外的分组名自动建组，校验交给恢复器在写库前完成，不能在解析阶段就 400。
@@ -126,7 +126,7 @@ class ServerPayload
 		return [
 			'name' => self::requiredText($input, 'name', '服务器名称', self::MAX_NAME_LENGTH),
 			'note' => self::optionalText($input, 'note', '备注', self::MAX_NOTE_LENGTH),
-			// 留空串交给 createServer() 取字典中 sort 最小的分组（refinements-v0.1.2 §3.1）
+			// 留空串即「未分组」：分组现在是可选字段（refinements-v0.1.4-1 R74 / D4）
 			'group_name' => self::parseGroup($input['group'] ?? $input['group_name'] ?? null, $group_names) ?? '',
 		];
 	}
@@ -153,12 +153,9 @@ class ServerPayload
 
 		if (array_key_exists('group', $input) || array_key_exists('group_name', $input)) {
 			$raw = array_key_exists('group', $input) ? $input['group'] : $input['group_name'];
-			$group = self::parseGroup($raw, $group_names);
-			// PATCH 里传空串表示「想清空分组」没有意义（分组必须有值），直接拒绝而不是回落默认值
-			if (null === $group) {
-				throw new ValidationException('分组不能为空，请在设置 → 分组中选择一个分组', 400);
-			}
-			$data['group_name'] = $group;
+			// 显式传空串 / null = 改回未分组（refinements-v0.1.4-1 R74 / D4）；
+			// 字典外名称仍由 parseGroup() 400，不静默回落
+			$data['group_name'] = self::parseGroup($raw, $group_names) ?? '';
 		}
 
 		if (array_key_exists('paused', $input)) {
@@ -169,10 +166,10 @@ class ServerPayload
 	}
 
 	/**
-	 * 解析分组值：仅接受 $group_names（字典名称列表）内的名称，缺省返回 null
+	 * 解析分组值：仅接受 $group_names（字典名称列表）内的名称，缺省 / 空串返回 null
 	 *
-	 * 写接口用 parseGroup(null) === null 走默认值，字典外 400；读接口（列表筛选）的
-	 * 字典外值同样 400——筛选条件拼错时静默返回全量，比报错更容易让人看错数据。
+	 * null 表示「未指定 / 未分组」，由调用方决定存空串还是不做筛选；字典外 400。
+	 * 读接口（列表筛选）的空串同样返回 null，等价于不筛分组。
 	 * 传空数组表示不校验字典，只允许服务器备份恢复使用（§3.4 自动建组）。
 	 */
 	public static function parseGroup($value, array $group_names): ?string

@@ -62,9 +62,6 @@ export const getServerGroupDotClass = (name: string): string =>
 export const getServerGroupNames = (groups: GroupDictItemType[]): string[] =>
   [...groups].sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)).map((group) => group.name);
 
-/** 默认分组：sort 最小的分组（与后端新增接口缺省规则一致）；字典为空时返回空串 */
-export const getDefaultServerGroupName = (groups: GroupDictItemType[]): string => getServerGroupNames(groups)[0] ?? '';
-
 /**
  * 连接状态四态展示（PRD §5.1 卡片状态点 / 详情页徽章）。
  * dot 为状态点颜色类、text 为文字色类：只用 Tailwind 语义调色板类并带 dark: 变体，

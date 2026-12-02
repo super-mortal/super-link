@@ -663,7 +663,7 @@ export type ServerListParamsType = {
 export type ServerInputType = {
   name: string;
   note?: string;
-  /** 缺省「家庭」（后端同款默认值，PRD §5.1） */
+  /** 分组名称；缺省或空串 = 未分组（refinements-v0.1.4-1 R74 / D4） */
   group?: ServerGroupType;
 };
 

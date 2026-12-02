@@ -342,8 +342,8 @@ class ServerBackupRestorer
 				if ($this->ensureServerGroup((string)$server['group_name'], $group_names)) {
 					$groups_created++;
 				}
-				// 恢复路径显式禁用默认分组回落：备份里未分组（空串）的服务器按未分组
-				// 建回，不能变成字典中 sort 最小的分组（R92）
+				// 备份里未分组（空串）的服务器按未分组建回，createServer() 不再
+				// 回落默认分组（R92 / refinements-v0.1.4-1 R74）
 				$id = $this->repository->createServer([
 					'name' => $name,
 					'note' => $server['note'],
@@ -351,7 +351,7 @@ class ServerBackupRestorer
 					'paused' => $server['paused'],
 					'token_hash' => $server['token_hash'],
 					'token_salt' => $server['token_salt'],
-				], false);
+				]);
 				if ($id <= 0) {
 					throw new DataWriteException('恢复失败：创建服务器时出错');
 				}

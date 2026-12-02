@@ -31,8 +31,8 @@ class ServersPostController implements ControllerInterface
 		$repository = ServiceContainer::get(Repository::class);
 
 		// 分组候选值来自 server_groups 字典（refinements-v0.1.2 §3.1）：字典外的
-		// 分组在 parseCreate() 里 400；未传分组时由 Repository::createServer()
-		// 取 sort 最小的分组补齐
+		// 分组在 parseCreate() 里 400；未传分组时按「未分组」（空串）保存
+		// （refinements-v0.1.4-1 R74 / D4）
 		$group_names = array_column($repository->getServerGroups(), 'name');
 		$payload = ServerPayload::parseCreate($input, $group_names);
 

@@ -49,7 +49,7 @@ type ServerGroupMenuProps = {
  * 分组管理从设置页移到这里：重命名 / 删除 / 颜色。
  * - 重命名走 store.renameServerGroup（后端单事务同步字典与 servers.group_name）；
  * - 删除只在空分组时放开：非空分组与后端 400 同口径直接拒绝并提示数量，不发请求；
- *   只剩一个分组时禁用删除（后端同样 400），删除空分组需二次确认；
+ *   不再限制「至少保留一个分组」（refinements-v0.1.4-1 R74 / D4），删除空分组需二次确认；
  * - 颜色子菜单与平台 / 分组行共用 SidebarDotColorItems，不复制调色板。
  *
  * 弹窗渲染在 DropdownMenu 之外：菜单关闭后 Dialog / AlertDialog 仍在，
@@ -60,7 +60,6 @@ export const ServerGroupMenu = observer(({ group }: ServerGroupMenuProps) => {
 
   // 用字典里的最新行（重命名后名称 / 计数会变），字典缺失时回落传入值
   const currentGroup = store.serverGroupDict.find((item) => item.id === group.id) ?? group;
-  const canDelete = store.serverGroupDict.length > 1;
 
   const [renamingOpen, setRenamingOpen] = React.useState(false);
   const [renameValue, setRenameValue] = React.useState(currentGroup.name);
@@ -102,12 +101,8 @@ export const ServerGroupMenu = observer(({ group }: ServerGroupMenuProps) => {
     }
   };
 
-  /** 删除前置拦截：最后一个分组 / 非空分组都不发请求，与服务端 400 同口径 */
+  /** 删除前置拦截：非空分组不发请求，与服务端 400 同口径（最后一个空分组允许删除） */
   const requestDelete = () => {
-    if (!canDelete) {
-      toast.error('至少保留一个分组', { position: 'top-center' });
-      return;
-    }
     if (currentGroup.count > 0) {
       toast.error(`分组「${currentGroup.name}」下还有 ${currentGroup.count} 台服务器，请先移出后再删除`, {
         position: 'top-center',
@@ -146,9 +141,7 @@ export const ServerGroupMenu = observer(({ group }: ServerGroupMenuProps) => {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" side="right" className="w-40 rounded-lg">
           <DropdownMenuItem onClick={openRename}>重命名</DropdownMenuItem>
-          <DropdownMenuItem disabled={!canDelete} onClick={requestDelete}>
-            删除
-          </DropdownMenuItem>
+          <DropdownMenuItem onClick={requestDelete}>删除</DropdownMenuItem>
           <DropdownMenuSeparator />
           <SidebarDotColorItems scope="group" name={currentGroup.name} />
         </DropdownMenuContent>

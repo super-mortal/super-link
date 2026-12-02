@@ -13,7 +13,8 @@ import { StoreContext } from '@/store/storeContext.ts';
  *
  * 分组字段从「Select + 独立新建入口」收敛为单控件：
  * - 触发器显示「色点 + 当前分组名 + 上下箭头」；
- * - 菜单列出全部分组、当前项打勾，点击即选中并收起；
+ * - 菜单首项固定「未分组」（空串值，refinements-v0.1.4-1 R74 / D4），其后列出全部分组、
+ *   当前项打勾，点击即选中并收起；
  * - 菜单底部「＋ 新建分组」在菜单内展开名称输入（取消 / 创建，回车等于创建），
  *   创建成功后自动选中新分组并收起；展开输入时底部入口隐藏，不出现两个入口。
  *
@@ -29,6 +30,8 @@ import { StoreContext } from '@/store/storeContext.ts';
 
 /** 与后端 ServerPayload::MAX_NAME_LENGTH 对齐 */
 const MAX_GROUP_NAME_LENGTH = 190;
+/** 「未分组」选项的展示名（值用空串表示，refinements-v0.1.4-1 R74 / D4） */
+const UNGROUPED_LABEL = '未分组';
 
 type ServerGroupSelectProps = {
   /** 当前分组名称（表单受控值） */
@@ -105,7 +108,7 @@ export const ServerGroupSelect = ({ value, groups, onChange, disabled = false, i
                 value ? getServerGroupDotClass(value) : 'bg-muted-foreground/40'
               )}
             />
-            <span className="truncate">{value || '选择分组'}</span>
+            <span className="truncate">{value || UNGROUPED_LABEL}</span>
           </span>
           <ChevronsUpDown className="text-muted-foreground size-4 shrink-0 opacity-70" aria-hidden="true" />
         </Button>
@@ -118,8 +121,20 @@ export const ServerGroupSelect = ({ value, groups, onChange, disabled = false, i
         className="flex max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) flex-col gap-1 p-1"
       >
         <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {/* 「未分组」是合法状态（R74 / D4）：空串值，始终排在最前，0 分组时也能直接选中 */}
+          <button
+            type="button"
+            aria-pressed={value === ''}
+            onClick={() => handlePick('')}
+            className="hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden"
+          >
+            <span aria-hidden="true" className="bg-muted-foreground/40 size-2 shrink-0 rounded-full" />
+            <span className="min-w-0 flex-1 truncate text-left">{UNGROUPED_LABEL}</span>
+            {value === '' ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}
+          </button>
+
           {groups.length === 0 ? (
-            <p className="text-muted-foreground px-2 py-1.5 text-sm">暂无分组</p>
+            <p className="text-muted-foreground px-2 py-1.5 text-sm">暂无分组，可直接使用未分组</p>
           ) : (
             groups.map((group) => (
               <button

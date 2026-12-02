@@ -46,6 +46,7 @@ import { GroupDictItemType, ItemType, ServerGroupType, SkillType } from '@/lib/t
  *
  * 分组管理（重命名 / 删除 / 颜色）已从设置页移到行三点菜单（refinements-v0.1.3-2 R26）：
  * 字典未加载时只用计数键兜底展示，此时没有 id，不渲染三点菜单。
+ * 字典为空（全新库 / 全部删光）时不渲染整个分区（refinements-v0.1.4-1 R74 / D4）。
  */
 const NavServerGroups = observer(() => {
   const store = React.useContext(StoreContext);
@@ -61,6 +62,12 @@ const NavServerGroups = observer(() => {
           sort: 0,
           count: store.serverGroups[name] ?? 0,
         }));
+
+  // 分组字典为空时整个「分组」分区不渲染（refinements-v0.1.4-1 R74 / D4）：
+  // 全新库 0 个分组、删到 0 个分组都不该留下一块空标题；未分组服务器不产生额外行
+  if (groups.length === 0) {
+    return null;
+  }
 
   const selectGroup = (group: ServerGroupType) => {
     // 再点一次当前分组即取消筛选（回落全量），与账号库平台筛选同款交互

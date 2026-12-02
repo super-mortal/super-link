@@ -1748,7 +1748,7 @@ class MainStore {
     return true;
   };
 
-  /** 删除服务器分组（POST /api/servers/groups/delete）：非空分组与最后一个分组由后端 400 拦截 */
+  /** 删除服务器分组（POST /api/servers/groups/delete）：非空分组由后端 400 拦截；最后一个空分组可删 */
   deleteServerGroup = async (id: number): Promise<boolean> => {
     // 删除前先记下分组名：若侧栏正筛掉该分组，删除后要回落为全部（否则列表会一直为空）
     const deletedName = this.serverGroupDict.find((group) => group.id === id)?.name ?? null;

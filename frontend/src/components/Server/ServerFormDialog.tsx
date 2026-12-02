@@ -21,7 +21,7 @@ import { Textarea } from '@/components/ui/textarea.tsx';
 import { ServerGroupSelect } from '@/components/Server/ServerGroupSelect.tsx';
 import { ServerTokenGuide } from '@/components/Server/ServerTokenGuide.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
-import { getDefaultServerGroupName, getServerGroupNames } from '@/lib/serverFormat.ts';
+import { getServerGroupNames } from '@/lib/serverFormat.ts';
 import type { ServerCreateResultType, ServerWithStatusType } from '@/lib/types.ts';
 
 /**
@@ -29,7 +29,8 @@ import type { ServerCreateResultType, ServerWithStatusType } from '@/lib/types.t
  *
  * 添加与编辑复用同一弹窗：两边字段（名称 / 备注 / 分组）与校验完全一致，拆成两个只会让
  * zod schema 与提交逻辑复制两份（与 AccountDialog 同一取舍）。布局为单列「基础信息」分区
- * （R53），分组用 ServerGroupSelect（R35 / R59）。
+ * （R53），分组用 ServerGroupSelect（R35 / R59）；分组可选，「未分组」是合法值
+ * （refinements-v0.1.4-1 R74 / D4），0 个分组时可直接提交或当场新建。
  *
  * 添加成功后的「安装指引态」：Token 明文与含 Token 的一行安装命令只在**同一弹窗内**展示
  * 这一次（store.createServer 的返回即唯一一次完整凭据，PRD §5.6 / D6），关闭弹窗或卸载
@@ -48,9 +49,9 @@ const serverFormSchema = z.object({
     .min(1, { message: '服务器名称不能为空' })
     .max(MAX_NAME_LENGTH, { message: `服务器名称不能超过 ${MAX_NAME_LENGTH} 个字符` }),
   note: z.string().max(MAX_NOTE_LENGTH, { message: `备注不能超过 ${MAX_NOTE_LENGTH} 个字符` }),
-  // 分组来自 server_groups 字典（refinements-v0.1.2 §3.1）：只校验非空，
-  // 可选值由字典决定，是否在字典内由后端 400 兜底
-  group: z.string().min(1, { message: '请选择分组' }),
+  // 分组可选（refinements-v0.1.4-1 R74 / D4）：空串 = 未分组，schema 不做非空校验；
+  // 新建时优先沿用首个分组（有分组时维持旧习惯），0 分组则默认「未分组」
+  group: z.string(),
 });
 
 type ServerFormValuesType = z.infer<typeof serverFormSchema>;
@@ -83,7 +84,7 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
   const groupNames =
     store.serverGroupDict.length > 0 ? getServerGroupNames(store.serverGroupDict) : Object.keys(store.serverGroups);
   const currentGroup = server?.group ?? '';
-  const defaultGroup = currentGroup || getDefaultServerGroupName(store.serverGroupDict) || groupNames[0] || '';
+  const defaultGroup = currentGroup || groupNames[0] || '';
   const groupOptions = currentGroup && !groupNames.includes(currentGroup) ? [currentGroup, ...groupNames] : groupNames;
 
   const form = useForm<ServerFormValuesType>({

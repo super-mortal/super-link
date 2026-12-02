@@ -1545,8 +1545,8 @@ class Repository
 	 * servers.group_name 仍按名称存文本、不改成外键（备份按名称导出、agent 协议、
 	 * 老库都零改动），字典只做候选值来源与重命名时的同步对象。
 	 * count 由 LEFT JOIN servers 统计同名行：为 0 的分组也要返回，设置页需要展示
-	 * 并允许删除；排序 sort ASC, id ASC —— 种子与回填共用 sort=100，
-	 * 靠自增 id 保证「种子在前、后补的分组在后」的稳定顺序。
+	 * 并允许删除；排序 sort ASC, id ASC —— 回填分组统一 sort=100，
+	 * 靠自增 id 保持「先建的分组在前」的稳定顺序（R74 起不再写种子）。
 	 */
 	public function getServerGroups(): array
 	{
@@ -1591,8 +1591,8 @@ class Repository
 	/**
 	 * 新增服务器分组，返回新 id
 	 *
-	 * sort 取 MAX(sort) + 1 追加到末尾：种子与回填值统一是 100，若依赖建表默认值
-	 * 100，新分组会与种子混在 id 序里，MAX+1 让后加的分组永远排在最后。
+	 * sort 取 MAX(sort) + 1 追加到末尾：回填值统一是 100，若依赖建表默认值
+	 * 100，新分组会与回填分组混在 id 序里，MAX+1 让后加的分组永远排在最后。
 	 * 重名由 name 的 UNIQUE 约束兜底：控制器应先经 getServerGroupByName() 判重，
 	 * 这里的约束只防并发竞态（冲突时 PDO 抛异常）。
 	 */
@@ -1671,26 +1671,6 @@ class Repository
 		$stmt = $this->pdo->prepare('SELECT COUNT(*) FROM servers WHERE group_name = :group_name');
 		$stmt->execute([':group_name' => $group_name]);
 		return (int)$stmt->fetchColumn();
-	}
-
-	/**
-	 * 取默认服务器分组（sort 最小，其次 id 最小）
-	 *
-	 * 新增服务器未指定分组时的缺省值（refinements-v0.1.2 §3.1）。
-	 * 字典为空理论不会发生（迁移总会补种子），返回 false 让调用方自行兜底。
-	 */
-	public function getDefaultServerGroup()
-	{
-		$stmt = $this->pdo->query('SELECT id, name, sort FROM server_groups ORDER BY sort ASC, id ASC LIMIT 1');
-		return $stmt->fetch(PDO::FETCH_ASSOC);
-	}
-
-	/**
-	 * 服务器分组总数（「至少保留一个分组」的守卫依据，拦截逻辑留在控制器）
-	 */
-	public function countServerGroups(): int
-	{
-		return (int)$this->pdo->query('SELECT COUNT(*) FROM server_groups')->fetchColumn();
 	}
 
 	/**
@@ -1817,21 +1797,14 @@ class Repository
 	 * （PRD D6 选项 b / §5.6）。系统信息列此时还是默认空值，等 agent 首次
 	 * 回传由 updateServerSystemInfo() 补齐。
 	 *
-	 * $allow_default_group：空分组时是否回落字典中 sort 最小的分组。备份恢复必须
-	 * 传 false——备份里「未分组」的服务器要按未分组建回，回落默认分组会改变用户
-	 * 数据语义（refinements-v0.1.4-1 R92）；新增接口沿用 true，缺省规则不变。
+	 * 分组为可选字段（refinements-v0.1.4-1 R74 / D4）：未传或空串按「未分组」存空串，
+	 * 不再回落字典中 sort 最小的分组——分组缺失是合法状态，备份恢复也按原值写回。
 	 */
-	public function createServer(array $data, bool $allow_default_group = true): int
+	public function createServer(array $data): int
 	{
 		$date = date('Y-m-d H:i:s');
 
-		// 分组缺省取字典中 sort 最小的分组（refinements-v0.1.2 §3.1）：不再硬编码
-		// 具体分组名，设置页改名 / 删除后缺省值自动跟随 server_groups。
 		$group_name = (string)($data['group_name'] ?? '');
-		if ($allow_default_group && '' === $group_name) {
-			$default_group = $this->getDefaultServerGroup();
-			$group_name = (string)($default_group['name'] ?? '');
-		}
 
 		$stmt = $this->pdo->prepare(
 			'INSERT INTO servers (name, note, group_name, token_hash, token_salt, paused, created_at, updated_at)
@@ -3093,8 +3066,9 @@ class Repository
 				return false;
 			}
 
-			// 服务器分组字典（refinements-v0.1.2 §3.1）：建表 + 种子 + 存量回填。
-			// servers.group_name 保持文本，本表只做候选值字典与重命名同步来源
+			// 服务器分组字典（refinements-v0.1.2 §3.1 / refinements-v0.1.4-1 R74）：
+			// 建表 + 存量回填，不写种子。servers.group_name 保持文本，本表只做
+			// 候选值字典与重命名同步来源
 			if (!$this->setupServerGroupsTable()) {
 				return false;
 			}
@@ -3234,17 +3208,11 @@ class Repository
 			throw new Exception('Failed to create indexes for server tables');
 		}
 
-		// 服务器分组字典（refinements-v0.1.2 §3.1）：老库在这里建表并补种子。
-		// 种子只在空表时写入——分组删除功能上线后，被用户删掉的种子分组不能被
-		// 下一次 migrate 复活；回填每次都跑，只补 servers 里实际存在、字典缺的名称
+		// 服务器分组字典（refinements-v0.1.2 §3.1 / refinements-v0.1.4-1 R74）：
+		// 老库在这里建表。只建表、不写种子——全新库分组为空，用户删掉的分组不会
+		// 被下一次 migrate 复活；回填每次都跑，只补 servers 里实际存在、字典缺的名称
 		if (!$this->checkServerGroupsTableExists() && !$this->setupServerGroupsTable()) {
 			throw new Exception('Failed to set up server_groups table');
-		}
-
-		// 兜底「表已存在但种子缺失」（如首次建表后种子写入失败）的库；
-		// seedServerGroups() 自带空表守卫，非空表不会重新插入被删掉的分组
-		if (!$this->seedServerGroups()) {
-			throw new Exception('Failed to seed server groups');
 		}
 
 		if (!$this->backfillServerGroups()) {
@@ -4140,10 +4108,10 @@ class Repository
 	/**
 	 * 创建 servers 表（PRD §6）
 	 *
-	 * group_name 存分组名文本（家庭 / 公网 / 公司 / 归档，PRD D10）：分组是固定
-	 * 四项的字典，与账号库的 account_groups（个人 / 工作 / 客户 / 归档）是两套
-	 * 不同取值，不共用表；列名叫 group_name 而非 group，避开 SQL 关键字在部分
-	 * 语句里的歧义。token_hash / token_salt 存 SHA-256(token + salt)，Token
+	 * group_name 存分组名文本（可为空串表示「未分组」，refinements-v0.1.4-1 R74）：
+	 * 分组是可管理的字典，与账号库的 account_groups（个人 / 工作 / 客户 / 归档）
+	 * 是两套不同取值，不共用表；列名叫 group_name 而非 group，避开 SQL 关键字在
+	 * 部分语句里的歧义。token_hash / token_salt 存 SHA-256(token + salt)，Token
 	 * 明文绝不入库、不写日志（PRD §5.6 / D6 选项 b）。
 	 * 系统信息冗余列（PRD §6 允许）：agent 首次回传或变化时由
 	 * updateServerSystemInfo() 更新，默认空值 / 0 表示「还没上报过」。
@@ -4155,7 +4123,7 @@ class Repository
 				id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
 				name TEXT NOT NULL,
 				note TEXT NOT NULL DEFAULT \'\',
-				group_name TEXT NOT NULL DEFAULT \'家庭\',
+				group_name TEXT NOT NULL DEFAULT \'\',
 				token_hash TEXT NOT NULL,
 				token_salt TEXT NOT NULL,
 				paused INTEGER NOT NULL DEFAULT(0) CHECK (paused IN (0, 1)),
@@ -4188,12 +4156,12 @@ class Repository
 	}
 
 	/**
-	 * 创建 server_groups 表并写入种子分组（refinements-v0.1.2 §3.1）
+	 * 创建 server_groups 表（refinements-v0.1.2 §3.1 / refinements-v0.1.4-1 R74）
 	 *
 	 * servers.group_name 保持 TEXT 不改成外键：备份按名称导出、agent 协议、
 	 * 老库都零改动；本表只做候选值字典与重命名时的同步对象。
-	 * name 唯一既是业务约束（分组名不重复），也是种子 / 回填 INSERT OR IGNORE
-	 * 幂等的前提。
+	 * 只建表、不写种子：全新库为空，分组由用户按需创建；name 唯一仍是业务约束
+	 * 与回填 INSERT OR IGNORE 幂等的前提。
 	 */
 	public function setupServerGroupsTable()
 	{
@@ -4203,31 +4171,6 @@ class Repository
 				name TEXT NOT NULL UNIQUE,
 				sort INTEGER NOT NULL DEFAULT(100)
 			)');
-			return $this->seedServerGroups();
-		} catch (Exception $e) {
-			return false;
-		}
-	}
-
-	/**
-	 * 写入默认服务器分组：家庭 / 公网 / 公司 / 归档（排序值统一 100）
-	 *
-	 * 只在空表时写入：分组删除功能上线后，用户删掉的种子分组不能被下一次
-	 * migrate 复活（migrate 每请求都会执行到这里）。
-	 * 空表时 INSERT OR IGNORE 依赖 name 的 UNIQUE 约束保证可重复执行。
-	 */
-	public function seedServerGroups(): bool
-	{
-		try {
-			if ((int)$this->pdo->query('SELECT COUNT(*) FROM server_groups')->fetchColumn() > 0) {
-				return true;
-			}
-
-			$stmt = $this->pdo->prepare('INSERT OR IGNORE INTO server_groups (name, sort) VALUES (:name, :sort)');
-			$defaults = ['家庭' => 100, '公网' => 100, '公司' => 100, '归档' => 100];
-			foreach ($defaults as $name => $sort) {
-				$stmt->execute([':name' => $name, ':sort' => $sort]);
-			}
 			return true;
 		} catch (Exception $e) {
 			return false;
@@ -4241,7 +4184,8 @@ class Repository
 	 * 但旧备份恢复、手工改库都可能带入其他名称），字典建立后必须把这些名称补进来，
 	 * 否则设置页看不到、重命名也无从同步。
 	 * INSERT OR IGNORE + name UNIQUE 保证每次 migrate 重复执行都是幂等的；
-	 * sort 统一 100，靠自增 id 让回填分组稳定排在种子之后。
+	 * sort 统一 100，靠自增 id 让回填分组按首次出现顺序稳定排列。
+	 * 全新库没有任何 servers 行（或全部未分组）时此方法不产生任何分组。
 	 */
 	public function backfillServerGroups(): bool
 	{

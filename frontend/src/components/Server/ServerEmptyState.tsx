@@ -28,7 +28,7 @@ export const ServerEmptyState = ({ variant, onAdd, onClearSearch, onClearGroup }
           <h3 className="text-base font-semibold">还没有监控任何服务器</h3>
           <p className="text-muted-foreground text-[13px] leading-relaxed">
             {
-              '添加服务器后，在被监控机器上执行一行安装命令即可。Agent 是零依赖的静态二进制守护进程，自动连接 Hub，每 5 分钟回传 CPU、内存、磁盘、网络与 Docker 数据。'
+              '添加服务器后，在被监控机器上执行一行安装命令即可。Agent 是零依赖的静态二进制守护进程，自动连接 Hub，每 2 分钟由 Hub 触发采集并上报 CPU、内存、磁盘、网络与 Docker 数据。'
             }
           </p>
           <Button variant="default" onClick={onAdd}>

@@ -5,7 +5,7 @@ import { ModuleCardActions, useModuleItemOpen } from '@/components/Table/Fields/
 import { formatCardDate } from '@/components/Table/Fields/moduleItem.ts';
 import type { ModuleLayoutProps } from '@/components/Table/Layouts/layoutTypes.ts';
 import { CredentialRow } from '@/components/Account/CredentialRow.tsx';
-import { EncryptedNotesHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { NotesPendingHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
 import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
 import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
@@ -45,7 +45,10 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showTotp = visible.has('totp');
         // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
         const hasTotp = Boolean(account.secrets?.totp);
-        const hasNotes = Boolean(account.secrets?.notes);
+        // R88：备注是明文，卡片直接展示（两行截断）；旧密文未迁移成功时提示「备注待迁移」
+        const notes = account.notes?.trim() ?? '';
+        const hasNotes = notes !== '';
+        const notesPending = !hasNotes && Boolean(account.secrets?.notes);
 
         return (
           <div
@@ -113,8 +116,18 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
               </div>
             )}
 
-            {/* 备注区（min-h-12）：备注是密文字段，卡片态只提示已加密，不渲染占位明文 */}
-            {visible.has('notes') && <div className="min-h-12">{hasNotes && <EncryptedNotesHint />}</div>}
+            {/* 备注区（min-h-12）：明文直接展示两行；旧密文未迁移时显示提示，不伪造明文 */}
+            {visible.has('notes') && (
+              <div className="min-h-12">
+                {hasNotes ? (
+                  <p className="text-muted-foreground line-clamp-2 text-xs whitespace-pre-line" title={notes}>
+                    {notes}
+                  </p>
+                ) : notesPending ? (
+                  <NotesPendingHint />
+                ) : null}
+              </div>
+            )}
 
             {/* 页脚（min-h-7）并 mt-auto 贴卡片底部 */}
             <div className="text-muted-foreground mt-auto flex min-h-7 items-center gap-3 border-t pt-2 text-[11px]">

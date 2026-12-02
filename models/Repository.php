@@ -41,6 +41,9 @@ class Repository
 		'password_iv',
 		'totp_ct',
 		'totp_iv',
+		// 备注按 refinements-v0.1.4-1 R88 改为明文列；notes_ct / notes_iv 仅保留给
+		// 旧 .slvault 备份导入与旧数据迁移，账号接口不再写入（见 AccountPayload）。
+		'notes',
 		'notes_ct',
 		'notes_iv',
 		'password_updated_at',
@@ -49,6 +52,8 @@ class Repository
 
 	/**
 	 * 必须以二进制（PDO::PARAM_LOB）绑定的密文列
+	 *
+	 * notes_ct / notes_iv 只服务于旧备份导入与旧备注迁移，新写入的备注走明文 notes 列。
 	 */
 	private const ACCOUNT_BLOB_COLUMNS = [
 		'password_ct',
@@ -924,6 +929,7 @@ class Repository
 	 * 只查账号库自身的表，绝不联查 items / tags / account_groups
 	 * （PRD §5.1.1 模块数据隔离；分组已从账号库界面下线，接口语义见 R51）；
 	 * 搜索只覆盖明文元数据，密文字段服务端没有密钥，无法也不应做明文搜索。
+	 * R88 后备注改为明文 notes 列，纳入搜索范围。
 	 */
 	public function getAccounts(array $filters = []): array
 	{
@@ -935,9 +941,11 @@ class Repository
 			// 三个条件共用 :search 参数；SQLite 允许同名命名参数重复出现。
 			// 只搜账号自身的明文字段，不再按分组名匹配（R51：分组已从账号库界面移除，
 			// 搜出「界面看不到分组」的命中会让用户困惑）。`group` 参数筛选能力保留。
+			// R88：备注已是明文，加入搜索范围；历史密文备注无法在服务端解密，不参与搜索。
 			$where[] = "(name LIKE :search ESCAPE '\\'
 				OR platform LIKE :search ESCAPE '\\'
-				OR identifier LIKE :search ESCAPE '\\')";
+				OR identifier LIKE :search ESCAPE '\\'
+				OR notes LIKE :search ESCAPE '\\')";
 			$bindings[':search'] = '%' . $this->escapeLike($search) . '%';
 		}
 
@@ -1022,6 +1030,8 @@ class Repository
 		$values['platform'] = (string)($data['platform'] ?? '');
 		$values['identifier'] = (string)($data['identifier'] ?? '');
 		$values['login_url'] = (string)($data['login_url'] ?? '');
+		// 备注是 NOT NULL DEFAULT '' 的明文列：显式给空串，避免 bind 成 NULL 撞约束
+		$values['notes'] = (string)($data['notes'] ?? '');
 		$values['created_at'] = $data['created_at'] ?? $date;
 		$values['updated_at'] = $data['updated_at'] ?? $date;
 
@@ -3107,6 +3117,12 @@ class Repository
 			throw new Exception('Failed to set up accounts table');
 		}
 
+		// 账号备注明文化（refinements-v0.1.4-1 R88）：老库补 notes 明文列。
+		// 先探测列再 ADD COLUMN，每次请求都幂等；旧密文列 notes_ct / notes_iv 保留不动。
+		if (!$this->checkAccountsNotesColumnExists() && !$this->addAccountsNotesColumn()) {
+			throw new Exception('Failed to add notes column to accounts table');
+		}
+
 		// 账号库收藏功能下线（refinements-v0.1.2 §4.8）：老库幂等删除 favorite 列。
 		// 先探测列是否存在再删，兼容 SQLite < 3.35（不支持 DROP COLUMN）：删不掉就保留列，
 		// 代码侧已不再读写该列；**禁止**为删列重建 accounts 表（会丢密文数据）。
@@ -3823,11 +3839,52 @@ class Repository
 	}
 
 	/**
+	 * 检查 accounts.notes 明文列是否存在（refinements-v0.1.4-1 R88 老库升级用）
+	 *
+	 * 与 favorite 列探测同一模式：查不到表或 PRAGMA 失败时返回 false，
+	 * 交给 addAccountsNotesColumn() / 建表逻辑处理。
+	 */
+	public function checkAccountsNotesColumnExists(): bool
+	{
+		try {
+			$stmt = $this->pdo->query('PRAGMA table_info(accounts)');
+			foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $column) {
+				if ('notes' === ($column['name'] ?? '')) {
+					return true;
+				}
+			}
+			return false;
+		} catch (Exception $e) {
+			return false;
+		}
+	}
+
+	/**
+	 * 为老库补 accounts.notes 明文列（幂等）
+	 *
+	 * 只做 ADD COLUMN，不重建表；NOT NULL DEFAULT '' 让存量账号直接得到空备注，
+	 * 旧密文仍留在 notes_ct / notes_iv，由前端解锁后逐条解密迁移。
+	 */
+	public function addAccountsNotesColumn(): bool
+	{
+		try {
+			$this->pdo->exec("ALTER TABLE accounts ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+			return true;
+		} catch (Exception $e) {
+			error_log('新增 accounts.notes 列失败：' . $e->getMessage());
+			return false;
+		}
+	}
+
+	/**
 	 * 创建 accounts 表（PRD §6.2）
 	 *
 	 * 密文字段全部可空：密码允许为空（第三方登录场景，PRD §10.2），
-	 * 2FA / 备注同理，用 NULL 表示「没有该字段」，与「空字符串密文」区分开。
+	 * 2FA / 旧备注密文同理，用 NULL 表示「没有该字段」，与「空字符串密文」区分开。
 	 * 密文只存客户端生成的二进制，服务端不持有密钥。
+	 *
+	 * 备注（R88）改为明文 notes 列；notes_ct / notes_iv 保留为历史列，
+	 * 仅用于旧数据迁移与旧 .slvault 备份导入，新建账号不再写这两列。
 	 */
 	public function setupAccountsTable()
 	{
@@ -3844,6 +3901,7 @@ class Repository
 				password_iv BLOB DEFAULT(NULL),
 				totp_ct BLOB DEFAULT(NULL),
 				totp_iv BLOB DEFAULT(NULL),
+				notes TEXT NOT NULL DEFAULT \'\',
 				notes_ct BLOB DEFAULT(NULL),
 				notes_iv BLOB DEFAULT(NULL),
 				password_updated_at TEXT DEFAULT(NULL),

@@ -6,7 +6,7 @@ import { ModuleCardActions, useModuleItemOpen } from '@/components/Table/Fields/
 import { formatCardDate } from '@/components/Table/Fields/moduleItem.ts';
 import type { ModuleLayoutProps } from '@/components/Table/Layouts/layoutTypes.ts';
 import { CredentialRow } from '@/components/Account/CredentialRow.tsx';
-import { EncryptedNotesHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
+import { NotesPendingHint, TotpBadge } from '@/components/Account/AccountBadges.tsx';
 import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
 import { AccountTotpCode } from '@/components/Account/AccountTotpCode.tsx';
 import { useAccountSecretActions } from '@/hooks/useAccountSecretActions.ts';
@@ -16,7 +16,7 @@ import type { AccountType } from '@/lib/types.ts';
  * 账号库列表布局（PRD §9.3 / §9.4）。
  *
  * 与书签 `ListLayout` 同构：复选框左侧垂直居中、操作按钮右上角、整行点击进详情；
- * 差异只在内容区——「账号标识 + 密码」合并行、平台头像、2FA 动态码、备注加密提示。
+ * 差异只在内容区——「账号标识 + 密码」合并行、平台头像、2FA 动态码、明文备注。
  * 平台由标题左侧的头像表达、不再渲染平台文字徽章（R41），头像与卡片 / 详情 / 侧栏色点同源；
  * 已开启 2FA 直接展示紧凑动态码，未开启只显示状态徽章（R43）。
  * 每个区块由 `visibleFields` 门控，隐藏时不渲染也不占位。
@@ -38,7 +38,10 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showPlatform = visible.has('platform');
         const showIdentifier = visible.has('identifier');
         const showPassword = visible.has('password') && Boolean(account.secrets?.password);
-        const showNotes = visible.has('notes') && Boolean(account.secrets?.notes);
+        // R88：备注为明文，列表直接展示（单行截断）；旧密文未迁移时提示「备注待迁移」
+        const notes = account.notes?.trim() ?? '';
+        const showNotes = visible.has('notes');
+        const notesPending = !notes && Boolean(account.secrets?.notes);
         const showTotp = visible.has('totp');
         // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
         const hasTotp = Boolean(account.secrets?.totp);
@@ -69,7 +72,14 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
                   />
                 )}
 
-                {showNotes && <EncryptedNotesHint />}
+                {showNotes &&
+                  (notes ? (
+                    <p className="text-muted-foreground truncate text-xs" title={notes}>
+                      {notes}
+                    </p>
+                  ) : notesPending ? (
+                    <NotesPendingHint />
+                  ) : null)}
 
                 <div className="text-muted-foreground flex items-center gap-2 text-xs">
                   <span>

@@ -329,11 +329,12 @@ export const NotesField = ({
   <AccountFormField
     label="备注"
     htmlFor="account-notes"
-    hint="恢复方式、安全问题、备用邮箱等；内容加密保存，服务端看不到"
+    hint="恢复方式、安全问题、备用邮箱等；备注以明文保存在本地数据库"
   >
     <Textarea
       id="account-notes"
       rows={4}
+      maxLength={2000}
       value={values.notes}
       onChange={(event) => onChange('notes', event.target.value)}
       placeholder="如 恢复码放在办公室保险柜"

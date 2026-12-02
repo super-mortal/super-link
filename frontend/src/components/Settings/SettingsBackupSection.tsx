@@ -125,7 +125,7 @@ export const SettingsBackupSection = observer(({ onRestore }: SettingsBackupSect
       <BackupCard
         icon={<KeyRound />}
         title="账号库"
-        description="沿用 .slvault 端到端加密备份，文件只含密文；导入前在浏览器校验主密码，密码错误不会上传。"
+        description="沿用 .slvault 备份：密码等凭据为密文、备注为明文；导入前在浏览器校验主密码，密码错误不会上传。"
         count={store.accountTotal}
         countUnit="个账号"
       >

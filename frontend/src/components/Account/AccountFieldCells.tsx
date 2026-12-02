@@ -70,5 +70,25 @@ export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => {
  */
 export const AccountAuthorizationsCell = () => <span className="text-muted-foreground">—</span>;
 
-/** 备注列：备注是密文字段，列表态不解密（task10 按需解密），占位「—」 */
-export const AccountNotesCell = () => <span className="text-muted-foreground">—</span>;
+/**
+ * 备注列（R88）：直接展示明文备注，单行截断 + title 悬浮全文；
+ * 旧密文尚未迁移时显示「备注待迁移」，无备注显示占位「—」。
+ */
+export const AccountNotesCell = ({ row }: { row: Row<ModuleItemType> }) => {
+  const account = accountOf(row.original);
+  const notes = account.notes?.trim() ?? '';
+
+  if (notes) {
+    return (
+      <span className="block truncate" title={notes}>
+        {notes}
+      </span>
+    );
+  }
+
+  return account.secrets?.notes ? (
+    <span className="text-muted-foreground">备注待迁移</span>
+  ) : (
+    <span className="text-muted-foreground">—</span>
+  );
+};

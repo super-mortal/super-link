@@ -11,7 +11,8 @@ import type { AccountSecretsType, TotpPayloadType, VaultSecretField, VaultSecret
  *
  * 为什么按需解密：详情接口只返回密文，DEK 只在内存；一进详情就把所有字段解开，
  * 既慢又让明文在内存里无谓地长时间存活。密码更严格——默认掩码，点「显示」才解；
- * TOTP 与备注由调用方在挂载后加载（动态码打开就能抄、备注按 §10.4 直接展示）。
+ * TOTP 由调用方在挂载后加载（动态码打开就能抄）。备注自 R88 起是明文，
+ * 不再经过本 hook 解密，直接使用 account.notes。
  *
  * 为什么缓存 60 秒：点一次「显示」、再点一次「复制」，中间不该重复跑 WebCrypto；
  * 缓存 TTL 由 vaultSession 统一管理（60 秒后过期），缩短明文在内存的暴露窗口。
@@ -79,12 +80,6 @@ export type AccountSecretActionsType = {
   totpPending: boolean;
   totpError: string | null;
   loadTotp: () => Promise<void>;
-  notes: string | null;
-  notesPending: boolean;
-  notesError: string | null;
-  loadNotes: () => Promise<void>;
-  /** 备注保存成功：写入最新明文并覆盖解密缓存，避免 60 秒缓存把刚保存前的旧内容读回来 */
-  notesSaved: (value: string) => void;
 };
 
 /**
@@ -102,9 +97,6 @@ export const useAccountSecretDecrypt = (
   const [totp, setTotp] = useState<TotpPayloadType | null>(null);
   const [totpPending, setTotpPending] = useState(false);
   const [totpError, setTotpError] = useState<string | null>(null);
-  const [notes, setNotes] = useState<string | null>(null);
-  const [notesPending, setNotesPending] = useState(false);
-  const [notesError, setNotesError] = useState<string | null>(null);
 
   // 复制密码二次确认（PRD §7.3）：守卫状态 + 待渲染的确认弹窗
   const { guard: guardCopyPassword, confirmDialog: copyPasswordConfirmDialog } = useCopyPasswordGuard();
@@ -122,9 +114,6 @@ export const useAccountSecretDecrypt = (
     setTotp(null);
     setTotpPending(false);
     setTotpError(null);
-    setNotes(null);
-    setNotesPending(false);
-    setNotesError(null);
   }
 
   const revealPassword = useCallback(async () => {
@@ -210,38 +199,6 @@ export const useAccountSecretDecrypt = (
     setTotpError(result.message);
   }, [accountId, secrets]);
 
-  const loadNotes = useCallback(async () => {
-    setNotesPending(true);
-    setNotesError(null);
-    const result = await decryptSecret(accountId, 'notes', secrets?.notes);
-    setNotesPending(false);
-
-    if (result.status === 'ok') {
-      setNotes(result.value);
-      return;
-    }
-    if (result.status === 'empty') {
-      setNotes('');
-      return;
-    }
-    if (result.status === 'locked') {
-      return;
-    }
-    setNotesError(result.message);
-  }, [accountId, secrets]);
-
-  /**
-   * 备注保存成功后的同步：局部编辑不重拉整页，展示值要立即生效；
-   * 同时覆盖 60 秒解密缓存——否则详情刷新触发 loadNotes 时会把保存前的旧明文读回来。
-   */
-  const notesSaved = useCallback(
-    (value: string) => {
-      setNotes(value);
-      cacheSecret(secretCacheKey(accountId, 'notes'), value);
-    },
-    [accountId]
-  );
-
   return {
     password,
     passwordVisible,
@@ -255,10 +212,5 @@ export const useAccountSecretDecrypt = (
     totpPending,
     totpError,
     loadTotp,
-    notes,
-    notesPending,
-    notesError,
-    loadNotes,
-    notesSaved,
   };
 };

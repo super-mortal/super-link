@@ -276,6 +276,7 @@ export type VaultSetupErrorType = {
 export type AccountSecretsType = {
   password?: VaultSecretField | null;
   totp?: VaultSecretField | null;
+  /** 历史加密备注（R88 前的旧数据）：仅用于解锁后迁移，新数据备注走 AccountType.notes 明文 */
   notes?: VaultSecretField | null;
 };
 
@@ -291,6 +292,8 @@ export type AccountType = {
   login_url?: string | null;
   /** 通过库内哪个账号登录（如 X 通过 Google 主账号） */
   login_via_account_id?: number | null;
+  /** 备注明文（R88）：列表 / 详情直接展示；空串表示没有备注 */
+  notes?: string | null;
   secrets?: AccountSecretsType;
   password_updated_at?: string | null;
   last_used_at?: string | null;
@@ -363,6 +366,8 @@ export type AccountInputType = {
   login_url?: string | null;
   group_id?: number | null;
   login_via_account_id?: number | null;
+  /** 备注明文（R88） */
+  notes?: string | null;
   secrets?: AccountSecretsType | null;
 };
 

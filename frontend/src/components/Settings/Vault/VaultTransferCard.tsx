@@ -23,7 +23,7 @@ const MODE_HINTS: Record<VaultImportModeType, string> = {
 /**
  * 加密导出 / 导入（PRD §7.5 / §8.1）。
  *
- * 导出：GET /api/vault/export 拿到的就是 .slvault 文件内容（只有密文），
+ * 导出：GET /api/vault/export 拿到的就是 .slvault 文件内容（密码等凭据为密文，备注明文），
  * 前端负责存盘（与书签导出同一套 Blob 下载写法，接口集中在 mainStore）。
  *
  * 导入前置校验（PRD §8.1「需主密码解密校验后合并/覆盖」）：先在浏览器里解析文件结构，
@@ -113,7 +113,8 @@ export const VaultTransferCard = observer(() => {
       <CardHeader>
         <CardTitle className="text-lg">加密导出 / 导入</CardTitle>
         <CardDescription>
-          导出只含密文的 .slvault 备份，或从备份恢复账号库。备份的安全完全由主密码保证，请与备份文件分开保管。
+          导出 .slvault
+          备份（密码等凭据为密文，备注为明文），或从备份恢复账号库。凭据安全由主密码保证，请与备份文件分开保管。
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">

@@ -1,4 +1,4 @@
-import { Lock, ShieldCheck, ShieldOff } from 'lucide-react';
+import { ShieldCheck, ShieldOff } from 'lucide-react';
 import { cn } from '@/lib/utils.ts';
 import type { AccountAuthorizationStatusType } from '@/lib/types.ts';
 
@@ -41,15 +41,10 @@ export const TotpBadge = ({ enabled }: { enabled: boolean }) =>
   );
 
 /**
- * 备注加密提示：备注是密文字段，列表 / 卡片态不解密（task10 按需解密后进内存缓存），
- * 只提示「已加密」并指引到详情页，绝不渲染任何占位「明文」。
+ * 备注待迁移提示（R88）：旧账号的备注仍是密文且本次解锁未能解密时显示。
+ * 不渲染任何占位「明文」，也不静默隐藏——让用户知道旧备注还在、尚未迁移成功。
  */
-export const EncryptedNotesHint = () => (
-  <p className="text-muted-foreground flex items-center gap-1 text-xs">
-    <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
-    备注已加密，解锁后在详情页查看
-  </p>
-);
+export const NotesPendingHint = () => <p className="text-muted-foreground text-xs">备注待迁移</p>;
 
 /**
  * 授权状态徽章（PRD §6.4 / §10.4）：active 生效中、revoked 已失效。

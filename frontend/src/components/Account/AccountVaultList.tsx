@@ -43,6 +43,7 @@ import {
 } from '@/lib/utils.ts';
 import { useUrlState } from '@/hooks/useUrlState.ts';
 import { useAccountListState } from '@/hooks/useAccountListState.ts';
+import { useVaultNotesMigration } from '@/hooks/useVaultNotesMigration.ts';
 import Loading from '@/layouts/Loading.tsx';
 
 /**
@@ -51,7 +52,7 @@ import Loading from '@/layouts/Loading.tsx';
  * 与书签 / Skill 的 `ModuleList` 共用同一套外壳控件（视图 / 搜索 / 排序 / 分页 /
  * 批量操作条）与列集合，差异只在数据来源与查询方式：
  * - 账号数据走 `mainStore.accounts`，搜索 / 平台 / 排序由服务端处理
- *   （密文字段服务端不可搜，PRD §9.5），筛选条件变化即重新 `fetchAccounts`；
+ *   （密码等密文字段服务端不可搜；备注自 R88 起为明文，已纳入搜索），筛选条件变化即重新 `fetchAccounts`；
  * - 分页仍在前端做：不传 page / per-page，后端返回全量过滤结果（与 Skill 列表一致）；
  * - 排序态只是 URL 的镜像——服务端已排序，这里不挂 `getSortedRowModel`，
  *   避免同一列被二次排序（`password_updated_at` 排序甚至没有对应列）；
@@ -59,6 +60,8 @@ import Loading from '@/layouts/Loading.tsx';
  */
 export const AccountVaultList = observer(() => {
   const store = React.useContext(StoreContext);
+  // R88：解锁后把旧加密备注一次性迁移为明文（失败项保留密文，界面显示「备注待迁移」）
+  useVaultNotesMigration();
   const moduleConfig = MODULES.accounts;
   const sortOptions = moduleConfig.sorts;
   const defaultSortOption = sortOptions.find((option) => option.key === moduleConfig.defaultSort) ?? sortOptions[0];

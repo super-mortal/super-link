@@ -114,6 +114,9 @@ class VaultBackupPayload
 			// 名称（个人 / 工作 / 客户 / 归档）才是跨设备稳定标识，导入时按名称解析
 			'group' => self::optionalGroupName($account['group'] ?? null),
 			'login_via_account_id' => self::nullableId($account['login_via_account_id'] ?? null, '关联账号'),
+			// R88：备份文件里的备注已是明文；旧备份没有该字段时为空串，
+			// 其 notes_ct / notes_iv 仍经下面的 parseSecrets 导入，解锁后再迁移
+			'notes' => self::optionalText($account, 'notes', '备注', 2000),
 			'password_updated_at' => self::optionalDate($account['password_updated_at'] ?? null),
 			'last_used_at' => self::optionalDate($account['last_used_at'] ?? null),
 			'created_at' => self::optionalDate($account['created_at'] ?? null),

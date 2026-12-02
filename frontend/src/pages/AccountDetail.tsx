@@ -12,6 +12,8 @@ import { AuthorizationList } from '@/components/Account/AuthorizationList.tsx';
 import { AccountInfoPanel } from '@/components/Account/AccountInfoPanel.tsx';
 import { AccountDialog } from '@/components/Account/AccountDialog.tsx';
 import { useAccountSecretDecrypt } from '@/hooks/useAccountSecretDecrypt.ts';
+import { buildAad, decryptField } from '@/lib/vaultCrypto.ts';
+import { getDek } from '@/lib/vaultSession.ts';
 import { StoreContext, VaultStoreContext } from '@/store/storeContext.ts';
 import Loading from '@/layouts/Loading.tsx';
 import type { AccountDetailType } from '@/lib/types.ts';
@@ -43,6 +45,42 @@ export const AccountDetail = observer(() => {
   /** 详情滚动容器：内联操作（备注编辑 / 显示密码）不重挂页面，保持 scrollTop 不变（R62） */
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  /**
+   * R88：详情页直接进入时，列表侧的批量迁移可能没跑过；这里对当前账号补一次：
+   * 有旧备注密文且明文为空 → 解密并 PATCH 写回，成功后重拉详情。
+   * 解密失败保留密文，备注卡显示「备注待迁移」。
+   */
+  const migrateCurrentNotes = useCallback(
+    async (loaded: AccountDetailType) => {
+      const cipher = loaded.secrets?.notes;
+      if (!cipher?.ct || !cipher?.iv) {
+        return;
+      }
+
+      const dek = getDek();
+      if (!dek) {
+        return;
+      }
+
+      let noteToWrite = loaded.notes ?? '';
+      if (noteToWrite.trim() === '') {
+        try {
+          noteToWrite = await decryptField(dek, cipher.ct, cipher.iv, buildAad(loaded.id, 'notes'));
+        } catch {
+          return;
+        }
+      }
+
+      if (await store.migrateAccountNote(loaded.id, noteToWrite)) {
+        const refreshed = await store.fetchAccountDetail(loaded.id);
+        if (refreshed) {
+          setDetail(refreshed);
+        }
+      }
+    },
+    [store]
+  );
+
   /** 拉取详情（元数据 + 密文 + 授权关系）；解密发生在组件内按需进行，store 只搬运密文 */
   const loadDetail = useCallback(async () => {
     if (!validID) {
@@ -52,7 +90,11 @@ export const AccountDetail = observer(() => {
     const result = await store.fetchAccountDetail(accountID);
     setDetail(result);
     setLoadFailed(result === null);
-  }, [store, accountID, validID]);
+
+    if (result) {
+      await migrateCurrentNotes(result);
+    }
+  }, [store, accountID, validID, migrateCurrentNotes]);
 
   // 切换账号详情（路由参数变化）时回到顶部，并清掉上一个账号的详情避免旧内容闪现
   useEffect(() => {
@@ -72,17 +114,10 @@ export const AccountDetail = observer(() => {
   // 详情未加载时 id 传 0：此时所有解密入口都不会被渲染触发，仅占位保持 hook 顺序稳定
   const secretActions = useAccountSecretDecrypt(detail?.id ?? 0, detail?.secrets);
 
-  /**
-   * 备注内联保存成功：先同步解密缓存中的最新明文，再刷新详情拿新的 updated_at。
-   * 刷新全程 detail 不为 null，因此不会出现整页骨架、详情滚动位置也不会回弹（R62）。
-   */
-  const handleNotesSaved = useCallback(
-    async (notes: string) => {
-      secretActions.notesSaved(notes);
-      await loadDetail();
-    },
-    [secretActions, loadDetail]
-  );
+  /** 备注保存成功：重拉详情刷新 notes 与 updated_at，详情滚动位置保持不变（R62） */
+  const handleNotesSaved = useCallback(async () => {
+    await loadDetail();
+  }, [loadDetail]);
 
   const handleDelete = useCallback(async () => {
     if (!detail) {
@@ -153,10 +188,8 @@ export const AccountDetail = observer(() => {
               {/* R57：备注是更常看的信息，主列顺序改为 备注 → 授权关系 */}
               <AccountNotesCard
                 accountId={detail.id}
-                notes={secretActions.notes}
-                pending={secretActions.notesPending}
-                error={secretActions.notesError}
-                loadNotes={secretActions.loadNotes}
+                notes={detail.notes ?? ''}
+                pendingMigration={Boolean(detail.secrets?.notes) && !(detail.notes ?? '').trim()}
                 onSaved={handleNotesSaved}
               />
               <AuthorizationList authorizations={detail.authorizations} accountId={detail.id} onRefresh={loadDetail} />

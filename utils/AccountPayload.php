@@ -20,7 +20,12 @@ use Models\Repository;
 class AccountPayload
 {
 	/**
-	 * 三个可加密字段，键名与前端 secrets 对象一致（PRD §6.5）
+	 * 可加密字段，键名与前端 secrets 对象一致（PRD §6.5）
+	 *
+	 * R88 起备注改为明文存储（SQLite notes 列），但这里仍保留 notes：
+	 * 历史数据的 notes_ct / notes_iv 需要随详情返回给前端做一次性迁移，
+	 * 旧 .slvault 备份也仍可能带着 notes 密文。账号接口的写入路径会显式剔除
+	 * notes 密文（见 parseCreate / parseUpdate），保证不再新增加密备注。
 	 */
 	public const SECRET_FIELDS = ['password', 'totp', 'notes'];
 
@@ -48,6 +53,8 @@ class AccountPayload
 	private const MAX_PLATFORM_LENGTH = 40;
 	private const MAX_IDENTIFIER_LENGTH = 190;
 	private const MAX_LOGIN_URL_LENGTH = 500;
+	/** 备注长度上限（与旧加密备注一致，R81 仅详情头展示截断，存储仍保留 2000 字） */
+	private const MAX_NOTES_LENGTH = 2000;
 
 	/**
 	 * 授权表字段长度上限（PRD §6.4：站点名、站点账号、备注）
@@ -156,7 +163,15 @@ class AccountPayload
 			'login_url' => self::optionalText($input, 'login_url', '登录地址', self::MAX_LOGIN_URL_LENGTH),
 		];
 
-		$data = array_merge($data, self::parseRelations($input), self::parseSecrets($input));
+		// 备注是明文列（R88）：缺省写空串，超长与其它文本字段同一口径直接 400
+		$data['notes'] = self::optionalText($input, 'notes', '备注', self::MAX_NOTES_LENGTH);
+
+		$secrets = self::parseSecrets($input);
+		// R88：账号接口不再接受加密备注。旧前端即使仍提交 secrets.notes，也在此丢弃，
+		// 避免新数据写回 notes_ct / notes_iv（历史密文只由备份导入与迁移流程保留）。
+		unset($secrets['notes_ct'], $secrets['notes_iv']);
+
+		$data = array_merge($data, self::parseRelations($input), $secrets);
 
 		// 新建时就带了密码密文才记录改密日期；没有密码的账号（如第三方登录）保持 NULL，
 		// 否则「密码最久未改」排序会把从没存过密码的账号算进去。
@@ -191,7 +206,19 @@ class AccountPayload
 			$data['login_url'] = self::optionalText($input, 'login_url', '登录地址', self::MAX_LOGIN_URL_LENGTH);
 		}
 
-		return array_merge($data, self::parseRelations($input), self::parseSecrets($input));
+		if (array_key_exists('notes', $input)) {
+			// 备注明文（R88）：写入 notes 列的同时清空历史密文列，迁移一次即收敛；
+			// 显式传空串表示用户清空备注，同样清掉旧密文。
+			$data['notes'] = self::optionalText($input, 'notes', '备注', self::MAX_NOTES_LENGTH);
+			$data['notes_ct'] = null;
+			$data['notes_iv'] = null;
+		}
+
+		$secrets = self::parseSecrets($input);
+		// 账号接口不再接受加密备注（R88），旧前端提交的 secrets.notes 一律丢弃
+		unset($secrets['notes_ct'], $secrets['notes_iv']);
+
+		return array_merge($data, self::parseRelations($input), $secrets);
 	}
 
 	/**
@@ -404,6 +431,9 @@ class AccountPayload
 			'group_id' => isset($row['group_id']) ? (int)$row['group_id'] : null,
 			'login_url' => (string)($row['login_url'] ?? ''),
 			'login_via_account_id' => isset($row['login_via_account_id']) ? (int)$row['login_via_account_id'] : null,
+			// R88：备注明文随列表 / 详情直接返回；旧账号迁移前这里为空串，
+			// 前端据 secrets.notes 是否存在显示「备注待迁移」。
+			'notes' => (string)($row['notes'] ?? ''),
 			'password_updated_at' => $row['password_updated_at'] ?? null,
 			'last_used_at' => $row['last_used_at'] ?? null,
 			'created_at' => $row['created_at'] ?? null,
@@ -449,6 +479,9 @@ class AccountPayload
 
 	/**
 	 * 密文输出：{ password: {ct, iv}, totp: {...}, notes: {...} }
+	 *
+	 * notes 的密文只为兼容历史数据（迁移前解密用）与旧 .slvault 导出结构，
+	 * 新数据备注走明文 notes 字段，这里通常为 null。
 	 *
 	 * 字段没有密文时返回 null（不是空对象）：前端据此区分「没存这个字段」和
 	 * 「存了但解不开」，也避免把空 base64 当成有效密文去解密、报无意义的解密失败。

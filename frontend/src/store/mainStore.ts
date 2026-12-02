@@ -1257,6 +1257,39 @@ class MainStore {
     return account;
   };
 
+  /**
+   * 旧备注迁移专用：拉全量账号（带 secrets 密文），不改动当前列表状态。
+   *
+   * 不能复用 fetchAccounts()——它会把带筛选的列表覆盖成全量结果（R20 的缓存语义）。
+   * 静默失败：迁移是后台行为，网络异常时保留密文并在界面显示「备注待迁移」即可。
+   */
+  fetchAccountsForNotesMigration = async (): Promise<AccountType[] | null> => {
+    const response = await this.runRequest(API_ENDPOINTS.accounts.list, 'GET', {}, '获取账号列表失败', true, true);
+
+    if (response === null) {
+      return null;
+    }
+
+    return (response?.data?.accounts ?? []) as AccountType[];
+  };
+
+  /**
+   * 旧备注迁移写回（R88）：把解密后的明文备注 PATCH 回 notes 列。
+   * 后端收到 notes 时会同时清空 notes_ct / notes_iv，迁移一次即收敛。
+   */
+  migrateAccountNote = async (id: number, notes: string): Promise<boolean> => {
+    const response = await this.runRequest(
+      API_ENDPOINTS.accounts.update,
+      'PATCH',
+      { id, notes },
+      '更新账号备注失败',
+      true,
+      true
+    );
+
+    return response !== null;
+  };
+
   createAccount = async (payload: AccountInputType): Promise<AccountType | null> => {
     const response = await this.runRequest(API_ENDPOINTS.accounts.create, 'POST', payload, '创建账号失败');
 

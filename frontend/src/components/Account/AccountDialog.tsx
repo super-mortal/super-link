@@ -134,6 +134,11 @@ export const AccountDialog = observer(
     const [submitting, setSubmitting] = useState(false);
     /** 解密失败的分段警告：字段留空可重填，不阻断打开（PRD §10.6 文案） */
     const [decryptWarning, setDecryptWarning] = useState<string | null>(null);
+    /**
+     * 旧加密备注未能解密（R88）：保存时若用户没动备注，就不提交 notes，
+     * 避免用空串覆盖并清掉仍可恢复的旧密文。
+     */
+    const [notesMigrationPending, setNotesMigrationPending] = useState(false);
     const [initial, setInitial] = useState<InitialValuesType | null>(null);
     /** 授权关系草稿：新建与编辑共用，随「保存账号」一起提交（R30） */
     const [authorizationDrafts, setAuthorizationDrafts] = useState<AuthorizationDraftType[]>([]);
@@ -189,6 +194,7 @@ export const AccountDialog = observer(
       setForm(EMPTY_FORM);
       setErrors(EMPTY_ERRORS);
       setDecryptWarning(null);
+      setNotesMigrationPending(false);
       setInitial(null);
       setAuthorizationDrafts([]);
       setAuthorizationErrors({});
@@ -219,42 +225,46 @@ export const AccountDialog = observer(
       const failedFields: string[] = [];
       let passwordValue = '';
       let totpPayload: TotpPayloadType | null = null;
-      let notesValue = '';
+      // R88：备注直接读明文；只有「明文为空 + 仍有旧密文」时才尝试解密回显
+      let notesValue = detail.notes ?? '';
+      let legacyNotesPending = false;
 
       if (!dek) {
-        // 解锁会话可能已被自动锁定回收：没有 DEK 解不开密文，也只能重填
+        // 解锁会话可能已被自动锁定回收：没有 DEK 解不开密码 / 2FA 密文，也只能重填；
+        // 备注是明文，仍可正常展示与编辑
         setDecryptWarning('账号库会话已锁定，请重新解锁后再编辑');
-        return;
-      }
-
-      // 逐字段解密：单个字段损坏不影响其他字段回显；失败文案不暴露 GCM / AAD 细节
-      if (secrets?.password) {
-        try {
-          passwordValue = await decryptField(
-            dek,
-            secrets.password.ct,
-            secrets.password.iv,
-            buildAad(detail.id, 'password')
-          );
-        } catch {
-          failedFields.push('密码');
+        legacyNotesPending = Boolean(notesValue.trim() === '' && secrets?.notes);
+      } else {
+        // 逐字段解密：单个字段损坏不影响其他字段回显；失败文案不暴露 GCM / AAD 细节
+        if (secrets?.password) {
+          try {
+            passwordValue = await decryptField(
+              dek,
+              secrets.password.ct,
+              secrets.password.iv,
+              buildAad(detail.id, 'password')
+            );
+          } catch {
+            failedFields.push('密码');
+          }
         }
-      }
-      if (secrets?.totp) {
-        try {
-          totpPayload = JSON.parse(
-            await decryptField(dek, secrets.totp.ct, secrets.totp.iv, buildAad(detail.id, 'totp'))
-          ) as TotpPayloadType;
-        } catch {
-          // 解密成功但载荷不是合法 JSON 同样按「无法解密」处理
-          failedFields.push('两步验证');
+        if (secrets?.totp) {
+          try {
+            totpPayload = JSON.parse(
+              await decryptField(dek, secrets.totp.ct, secrets.totp.iv, buildAad(detail.id, 'totp'))
+            ) as TotpPayloadType;
+          } catch {
+            // 解密成功但载荷不是合法 JSON 同样按「无法解密」处理
+            failedFields.push('两步验证');
+          }
         }
-      }
-      if (secrets?.notes) {
-        try {
-          notesValue = await decryptField(dek, secrets.notes.ct, secrets.notes.iv, buildAad(detail.id, 'notes'));
-        } catch {
-          failedFields.push('备注');
+        if (notesValue.trim() === '' && secrets?.notes) {
+          try {
+            notesValue = await decryptField(dek, secrets.notes.ct, secrets.notes.iv, buildAad(detail.id, 'notes'));
+          } catch {
+            // 旧备注解不开：标记待迁移，保存时不提交空 notes，避免覆盖旧密文
+            legacyNotesPending = true;
+          }
         }
       }
 
@@ -271,6 +281,7 @@ export const AccountDialog = observer(
         totpAccount: totpPayload?.account ?? null,
         notes: notesValue,
       });
+      setNotesMigrationPending(legacyNotesPending);
       setDecryptWarning(
         failedFields.length > 0 ? `无法解密以下字段，请检查备份或重新保存：${failedFields.join('、')}` : null
       );
@@ -389,7 +400,8 @@ export const AccountDialog = observer(
     );
 
     /**
-     * 新建账号的 secrets：只加密用户真正填写的字段（空密码是合法状态，PRD §10.2）。
+     * 新建账号的 secrets：只加密用户真正填写的密码 / 2FA（空密码是合法状态，PRD §10.2）。
+     * 备注自 R88 起是明文，随 metadata 一起提交，不再进 secrets。
      *
      * 为什么「先插后更」两步走：AAD 固定绑定 account id（vaultCrypto.buildAad），而 id 只有
      * 服务端插入后才知道；用临时 id 加密会让日后解密因 AAD 不匹配永久失败。后端 PATCH
@@ -406,12 +418,9 @@ export const AccountDialog = observer(
         if (totpPayload) {
           secrets.totp = await encryptField(dek, totpPayload, buildAad(id, 'totp'));
         }
-        if (form.notes.trim()) {
-          secrets.notes = await encryptField(dek, form.notes, buildAad(id, 'notes'));
-        }
         return Object.keys(secrets).length > 0 ? secrets : null;
       },
-      [form.password, form.notes, buildTotpPayload]
+      [form.password, buildTotpPayload]
     );
 
     /**
@@ -444,13 +453,9 @@ export const AccountDialog = observer(
           secrets.totp = totpPayload ? await encryptField(dek, totpPayload, buildAad(id, 'totp')) : null;
         }
 
-        if (form.notes !== initial.notes) {
-          secrets.notes = form.notes.trim() ? await encryptField(dek, form.notes, buildAad(id, 'notes')) : null;
-        }
-
         return Object.keys(secrets).length > 0 ? secrets : null;
       },
-      [initial, form.password, form.totpSecret, form.platform, form.notes, buildTotpPayload]
+      [initial, form.password, form.totpSecret, form.platform, buildTotpPayload]
     );
 
     /** 本地校验：必填 trim 非空 + 长度上限 + TOTP Base32（与后端 AccountPayload 同一口径） */
@@ -511,12 +516,17 @@ export const AccountDialog = observer(
       setSubmitting(true);
       try {
         // R51：不再提交分组；编辑时后端按 PATCH 语义保留原 group_id，新建留空
-        const metadata = {
+        const metadata: { name: string; platform: string; identifier: string; login_url: string; notes?: string } = {
           name: form.name.trim(),
           platform: form.platform.trim(),
           identifier: form.identifier.trim(),
           login_url: form.loginUrl.trim(),
         };
+        // 备注明文（R88）：只有真正改过才提交。旧备注迁移失败时 notes 保持为空且未改动，
+        // 不提交 notes 就不会覆盖 / 清空仍可恢复的旧密文；新建时只要填写就提交。
+        if (!initial || form.notes !== initial.notes) {
+          metadata.notes = form.notes;
+        }
 
         const buildAuthorizationPayload = (draft: AuthorizationDraftType) => ({
           service: draft.service.trim(),
@@ -631,8 +641,8 @@ export const AccountDialog = observer(
             <DialogTitle className="text-base">{isEdit ? '编辑账号' : '添加账号'}</DialogTitle>
             <p className="text-muted-foreground text-xs">
               {isEdit
-                ? '未修改的密码 / 2FA / 备注保持原值，不会重新加密'
-                : '密码可为空（如第三方登录账号）；所有凭据在浏览器本地加密后存储'}
+                ? '未修改的密码 / 2FA 保持原值，不会重新加密；备注以明文保存'
+                : '密码可为空（如第三方登录账号）；密码与 2FA 在浏览器本地加密，备注明文保存'}
             </p>
           </DialogHeader>
 
@@ -671,6 +681,11 @@ export const AccountDialog = observer(
               </DialogSection>
 
               <DialogSection icon={<FileText />} title="备注">
+                {notesMigrationPending ? (
+                  <p className="text-muted-foreground text-xs">
+                    备注待迁移：旧备注仍加密且无法解密，本次保存不会覆盖；重新解锁后会自动重试迁移。
+                  </p>
+                ) : null}
                 <NotesField values={form} onChange={updateField} disabled={busy} />
               </DialogSection>
             </div>

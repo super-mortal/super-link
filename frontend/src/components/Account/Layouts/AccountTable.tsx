@@ -16,8 +16,8 @@ import {
  *
  * key 与 `ACCOUNTS_MODULE.fields` 一一对应，由 `moduleColumns` 的
  * `buildModuleColumns('accounts')` 装配进列集合；`platform` / `identifier` 是
- * 真实 accessor 列，`password` / `totp` / `authorizations` / `notes` 是展示列
- * （数据在 secrets 里或不随列表返回，不参与取值）。
+ * 真实 accessor 列，`password` / `totp` / `authorizations` 是展示列
+ * （数据在 secrets 里或不随列表返回），`notes` 自 R88 起是明文 accessor 数据。
  */
 export const ACCOUNT_FIELD_COLUMNS: Record<string, ColumnDef<ModuleItemType>> = {
   platform: {
@@ -60,8 +60,8 @@ export const ACCOUNT_FIELD_COLUMNS: Record<string, ColumnDef<ModuleItemType>> = 
     id: 'notes',
     enableSorting: false,
     enableHiding: true,
-    meta: { class: 'min-w-[90px]' },
-    cell: () => <AccountNotesCell />,
+    meta: { class: 'min-w-[160px]' },
+    cell: ({ row }) => <AccountNotesCell row={row} />,
   },
 };
 

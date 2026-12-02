@@ -4,7 +4,9 @@ import { API_ENDPOINTS } from './api';
 import {
   AccountDetailType,
   AccountListParamsType,
+  AccountPlatformCountType,
   AccountType,
+  AccountVaultStatsType,
   AuthorizationInputType,
   AccountAuthorizationType,
   AccountInputType,
@@ -238,6 +240,13 @@ class MainStore {
   seenPlatforms: string[] = [];
   /** 列表查询总数（后端返回的 total），随 fetchAccounts 更新 */
   accountTotal = 0;
+  /**
+   * 全量平台计数（R91）：来自列表接口的 `platform_counts`，始终按全体账号聚合。
+   * 即使列表带了 search / platform 筛选，这份计数也不收缩，侧栏因此保持稳定。
+   */
+  accountPlatformCounts: AccountPlatformCountType[] = [];
+  /** 锁定页只读统计（R91）：GET /api/accounts/stats，只含数量，不含账号内容 */
+  accountStats: AccountVaultStatsType | null = null;
   /** 最近一次拉取的账号详情（含授权关系）；仅内存态，不进 URL / 存储 */
   currentAccount: AccountDetailType | null = null;
   /** 最近一次列表查询参数：写操作后按同一条件刷新，避免筛选 / 排序被重置 */
@@ -1151,6 +1160,8 @@ class MainStore {
     // R32：平台候选按会话累积，带筛选的请求同样合并，避免候选被当前筛选缩小
     this.mergeSeenPlatforms(accounts);
     this.accountTotal = Number(response?.data?.total ?? accounts.length);
+    // R91：平台计数由后端按全量账号聚合，带筛选的响应里这份计数同样完整
+    this.accountPlatformCounts = (response?.data?.platform_counts ?? []) as AccountPlatformCountType[];
     this.accountsLoaded = true;
     // 记录本次成功结果的查询签名：ensureAccountsLoaded 据此判断缓存能否复用
     this.accountQuerySignature = buildAccountQuerySignature(params);
@@ -1159,6 +1170,30 @@ class MainStore {
     void this.fetchAccountGroups();
 
     return accounts;
+  };
+
+  /**
+   * 账号库锁定页统计（GET /api/accounts/stats，R91）。
+   *
+   * 只返回总数 / 已开 2FA 数 / 平台数，不含任何账号内容；服务端本来也没有 DEK，
+   * 所以锁定态可以直接拉取，不需要解锁。失败静默（保留上一次统计），
+   * 由锁定页回落到 0，不打断解锁流程。
+   */
+  fetchAccountStats = async (): Promise<AccountVaultStatsType | null> => {
+    const response = await this.runRequest(API_ENDPOINTS.accounts.stats, 'GET', {}, '获取账号库统计失败', true, true);
+
+    if (response === null) {
+      return null;
+    }
+
+    const data = response?.data ?? {};
+    this.accountStats = {
+      total: Number(data.total ?? 0),
+      totpEnabled: Number(data.totp_enabled ?? 0),
+      platforms: Number(data.platform_count ?? 0),
+    };
+
+    return this.accountStats;
   };
 
   /**

@@ -41,7 +41,7 @@ export const AccountDetailHeader = ({
       <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
         <span className="break-all">{account.identifier}</span>
         <span aria-hidden="true">·</span>
-        <span>授权 {account.authorizations.length} 条</span>
+        <span>授权 {account.authorizations.length} 个站点</span>
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -49,7 +49,7 @@ export const AccountDetailHeader = ({
           <Copy />
           <span className="hidden sm:inline">复制账号</span>
         </Button>
-        <Button variant="outline" size="sm" onClick={() => void onCopyPassword()}>
+        <Button variant="default" size="sm" onClick={() => void onCopyPassword()}>
           <KeyRound />
           <span className="hidden sm:inline">复制密码</span>
         </Button>
@@ -63,11 +63,7 @@ export const AccountDetailHeader = ({
           <span className="hidden sm:inline">锁定</span>
         </Button>
         <DeleteDialog onConfirm={onDelete} itemsCount={1} noun="账号" description={ACCOUNT_DELETE_HINT}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
+          <Button variant="destructive" size="sm">
             <Trash2 />
             <span className="hidden sm:inline">删除</span>
           </Button>

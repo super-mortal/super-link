@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Unlock } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Card, CardContent } from '@/components/ui/card.tsx';
 import { SidebarToggler } from '@/components/Sidebar/SidebarToggler.tsx';
@@ -155,6 +155,11 @@ export const AccountDetail = observer(() => {
           <ArrowLeft className="size-3.5" />
           返回账号库
         </button>
+        {/* R91：与 mockup 一致，详情页顶部明示当前处于已解锁状态 */}
+        <span className="bg-primary/10 text-primary ml-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
+          <Unlock className="size-3.5" aria-hidden="true" />
+          已解锁
+        </span>
       </div>
 
       {!validID || (loadFailed && !detail) ? (
@@ -184,7 +189,12 @@ export const AccountDetail = observer(() => {
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div className="flex flex-col gap-4 lg:col-span-2">
-              <AccountCredentials account={detail} secretActions={secretActions} onCredentialsSaved={loadDetail} />
+              <AccountCredentials
+                account={detail}
+                secretActions={secretActions}
+                onCredentialsSaved={loadDetail}
+                onAddTotp={() => setEditOpen(true)}
+              />
               {/* R57：备注是更常看的信息，主列顺序改为 备注 → 授权关系 */}
               <AccountNotesCard
                 accountId={detail.id}

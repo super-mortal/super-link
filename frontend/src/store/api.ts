@@ -63,6 +63,8 @@ export const API_ENDPOINTS = {
   /** 账号（PRD §8.2）：只传元数据与密文，任何端点都不返回明文 */
   accounts: {
     list: `${API_BASE}/accounts`,
+    /** 锁定态只读统计（R91）：只返回账号总数 / 已开 2FA 数 / 平台数，不要求解锁 */
+    stats: `${API_BASE}/accounts/stats`,
     detail: (id: number) => `${API_BASE}/accounts/detail?id=${id}`,
     create: `${API_BASE}/accounts`,
     /** PATCH /api/accounts：id 放请求体，后端从合并后的入参里读 */

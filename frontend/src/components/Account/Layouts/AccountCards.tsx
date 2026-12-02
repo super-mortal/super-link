@@ -1,3 +1,4 @@
+import { Share2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { cn } from '@/lib/utils.ts';
 import { MODULES } from '@/lib/modules.ts';
@@ -44,6 +45,9 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
         // 账号 / 密码槽位：任一字段可见就占位（无密码时也保留空槽，避免下方区块上移）
         const showCredential = showIdentifier || showPassword;
         const showTotp = visible.has('totp');
+        // R91：授权数由列表接口聚合返回，卡片与表格 / 列表共用同一份 `auth_count`
+        const showAuthorizations = visible.has('authorizations');
+        const authCount = account.auth_count ?? 0;
         // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
         const hasTotp = Boolean(account.secrets?.totp);
         // R88：备注是明文，卡片直接展示（两行截断）；旧密文未迁移成功时提示「备注待迁移」
@@ -92,9 +96,18 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
                   {account.name}
                 </button>
 
-                {/* 徽章行（min-h-6）：2FA 状态；授权条数列表接口未返回，无数据时不渲染数字（不伪造） */}
+                {/* 徽章行（min-h-6）：2FA 状态 + 授权站点数（R91），数据均来自列表接口 */}
                 <div className="flex min-h-6 flex-wrap items-center gap-1.5">
                   {showTotp && <TotpBadge enabled={hasTotp} />}
+                  {showAuthorizations && (
+                    <span
+                      className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+                      title={`${authCount} 个授权站点`}
+                    >
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      授权 {authCount}
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -137,11 +150,12 @@ export const AccountCards = ({ rows, visibleFields }: ModuleLayoutProps) => {
               </div>
             )}
 
-            {/* 页脚（min-h-7）并 mt-auto 贴卡片底部 */}
+            {/* 页脚（min-h-7）并 mt-auto 贴卡片底部：更新时间 + 右侧 2FA 状态（R91） */}
             <div className="text-muted-foreground mt-auto flex min-h-7 items-center gap-3 border-t pt-2 text-[11px]">
               <span>
                 {moduleConfig.dateLabel}：{formatCardDate(moduleConfig.dateOf(account))}
               </span>
+              <span className="ml-auto shrink-0">{hasTotp ? '2FA 已开启' : '未开 2FA'}</span>
             </div>
           </div>
         );

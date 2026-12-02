@@ -191,9 +191,10 @@ export const buildActionsColumn = (module: ModuleKey): ColumnDef<ModuleItemType>
 });
 
 /**
- * 排序数据通道：updated_at 不在 MODULES.fields 里（不可勾选、表格不渲染），
+ * 排序数据通道：书签 / Skill 的 updated_at 不在 MODULES.fields 里（不可勾选、表格不渲染），
  * 但排序项「更新时间（新→旧）」要求 sorting.id='updated_at' 能命中一个可排序列，
  * 所以保留列定义并默认隐藏，而不是用假排序绕过。
+ * 账号库自 R91 起把 updated_at 列为正式字段，走正常字段列，不再使用这条隐藏通道。
  */
 const updatedAtSortColumn: ColumnDef<ModuleItemType> = {
   accessorKey: 'updated_at',
@@ -203,12 +204,16 @@ const updatedAtSortColumn: ColumnDef<ModuleItemType> = {
   meta: { class: 'min-w-[9.5rem] whitespace-nowrap' },
 };
 
+/** 字段清单里没有 updated_at 的模块，仍需要一列隐藏数据通道支撑「更新时间」排序（R91 前行为） */
+const needsUpdatedAtSortChannel = (module: ModuleKey): boolean =>
+  !MODULES[module].fields.some((field) => field.key === 'updated_at');
+
 /** 列集合 = 固定列（多选 / 标题 / 操作）+ MODULES.fields + 隐藏的排序数据通道 */
 const buildModuleColumns = (module: ModuleKey): ColumnDef<ModuleItemType>[] => [
   selectColumn,
   buildTitleColumn(module),
   ...MODULES[module].fields.map((field) => ({ ...FIELD_COLUMN_DEFS[field.key], header: field.label })),
-  updatedAtSortColumn,
+  ...(needsUpdatedAtSortChannel(module) ? [updatedAtSortColumn] : []),
   buildActionsColumn(module),
 ];
 
@@ -216,7 +221,7 @@ const buildColumnOrder = (module: ModuleKey): string[] => [
   'select',
   TITLE_ACCESSOR_KEY[module],
   ...MODULES[module].fields.map((field) => field.key),
-  'updated_at',
+  ...(needsUpdatedAtSortChannel(module) ? ['updated_at'] : []),
   'actions',
 ];
 

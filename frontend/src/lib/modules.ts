@@ -187,6 +187,8 @@ const ACCOUNTS_MODULE = {
     { key: 'totp', label: '2FA' },
     { key: 'authorizations', label: '授权' },
     { key: 'notes', label: '备注' },
+    // R91：更新时间从隐藏排序通道改为可见字段，受字段开关控制
+    { key: 'updated_at', label: '更新时间' },
   ],
   // sortBy 与后端 Repository::ACCOUNT_SORTS 白名单列名一一对应（PRD §8.2）
   sorts: [

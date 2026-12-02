@@ -123,9 +123,8 @@ export const writeActiveModule = (scope: ActiveModuleScope): void => {
 };
 
 export const getSavedLayoutColumnVisibilityPreference = (module: ModuleKey, layout: LayoutType): VisibilityState => {
-  const defaultPref = {
-    updated_at: false,
-  };
+  // 账号库的 updated_at 自 R91 起是可见字段，默认不隐藏；书签 / Skill 仍只把它当排序通道
+  const defaultPref = module === 'accounts' ? {} : { updated_at: false };
   try {
     const stored = localStorage.getItem(`column-visibility-${module}-${layout}`);
     return stored ? JSON.parse(stored) : defaultPref;

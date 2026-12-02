@@ -302,6 +302,8 @@ export type AccountType = {
   login_via_account_id?: number | null;
   /** 备注明文（R88）：列表 / 详情直接展示；空串表示没有备注 */
   notes?: string | null;
+  /** 授权站点数量（R91）：列表接口按全部授权关系聚合，详情页仍以 authorizations 为准 */
+  auth_count?: number;
   secrets?: AccountSecretsType;
   password_updated_at?: string | null;
   last_used_at?: string | null;
@@ -361,6 +363,22 @@ export type AccountListParamsType = {
   order?: 'asc' | 'desc';
   page?: number;
   perPage?: number;
+};
+
+/**
+ * 全量平台计数（R91）：GET /api/accounts 的 `platform_counts`，
+ * 始终按全部账号聚合，不随 search / platform 筛选收缩，供侧栏平台分区使用。
+ */
+export type AccountPlatformCountType = {
+  platform: string;
+  count: number;
+};
+
+/** 锁定页只读统计（R91）：GET /api/accounts/stats，只含数量、不含任何账号内容 */
+export type AccountVaultStatsType = {
+  total: number;
+  totpEnabled: number;
+  platforms: number;
 };
 
 /**

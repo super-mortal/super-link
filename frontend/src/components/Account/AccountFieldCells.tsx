@@ -81,10 +81,20 @@ export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => {
 };
 
 /**
- * 授权数列：列表接口不返回授权条数（授权关系只存在于详情，PRD §8.2），
- * 先占位「—」，真实授权关系在详情页展示。
+ * 授权数列（R91）：列表接口按全部授权关系聚合 `auth_count`，
+ * 这里直接展示数量；为 0 时沿用原型占位「—」。
  */
-export const AccountAuthorizationsCell = () => <span className="text-muted-foreground">—</span>;
+export const AccountAuthorizationsCell = ({ row }: { row: Row<ModuleItemType> }) => {
+  const count = accountOf(row.original).auth_count ?? 0;
+
+  return count > 0 ? (
+    <span className="tabular-nums" title={`${count} 个授权站点`}>
+      {count} 个
+    </span>
+  ) : (
+    <span className="text-muted-foreground">—</span>
+  );
+};
 
 /**
  * 备注列（R88）：直接展示明文备注，单行截断 + title 悬浮全文；

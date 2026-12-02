@@ -38,8 +38,8 @@ type BulkActionControlsProps = {
  * 选中项为空即渲染 null：取消最后一项、点关闭、删除完成、切换模块、
  * 翻页 / 搜索 / 排序变化（列表页会重置行选择）都会即时消失。
  *
- * 账号库复用同一条 pill（PRD §10.3），但只保留全选 / 删除 / 取消：
- * 账号不打标签、也没有「刷新元数据」动作，删除提示额外说明会清除密码 / 2FA / 授权记录。
+ * 账号库复用同一条 pill（PRD §10.3），保留全选 / 刷新 / 删除 / 取消：
+ * 账号不打标签，刷新按当前筛选条件重新拉取列表（R91）；删除提示额外说明会清除密码 / 2FA / 授权记录。
  */
 export const BulkActionControls = observer((props: BulkActionControlsProps) => {
   const { table, rowSelection, contentElement } = props;
@@ -150,6 +150,13 @@ export const BulkActionControls = observer((props: BulkActionControlsProps) => {
         return;
       }
 
+      if (isAccountModule) {
+        // 账号没有「元数据刷新」动作：按当前筛选条件重新拉一次列表（R91）
+        await store.fetchAccounts(store.accountListParams);
+        toast('已刷新', { position: 'top-center' });
+        return;
+      }
+
       const result = await store.refetchItemsMetadata(selectedRowIDs);
       if (result !== null) {
         await store.fetchItems();
@@ -257,20 +264,18 @@ export const BulkActionControls = observer((props: BulkActionControlsProps) => {
         </TagSelect>
       )}
 
-      {!isAccountModule && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-primary-foreground hover:bg-primary-foreground/16 hover:text-primary-foreground gap-1.5"
-          aria-label="刷新"
-          title="刷新"
-          disabled={fetchInProgress}
-          onClick={refetchSelected}
-        >
-          {fetchInProgress ? <RefreshCw className="animate-spin" /> : <RefreshCw />}
-          <span className="hidden md:inline">刷新</span>
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-primary-foreground hover:bg-primary-foreground/16 hover:text-primary-foreground gap-1.5"
+        aria-label="刷新"
+        title="刷新"
+        disabled={fetchInProgress}
+        onClick={refetchSelected}
+      >
+        {fetchInProgress ? <RefreshCw className="animate-spin" /> : <RefreshCw />}
+        <span className="hidden md:inline">刷新</span>
+      </Button>
 
       <DeleteDialog
         onConfirm={deleteSelected}

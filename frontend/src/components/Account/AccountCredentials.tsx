@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
+import { Plus } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
@@ -18,6 +19,8 @@ type AccountCredentialsProps = {
   secretActions: AccountSecretActionsType;
   /** 其他凭据保存成功：详情页重拉详情（刷新密文与 updated_at） */
   onCredentialsSaved: () => void | Promise<void>;
+  /** 未开启 2FA 时的「添加 TOTP」入口：复用编辑弹窗写入（后端已支持 PATCH totp） */
+  onAddTotp: () => void;
 };
 
 /** 一行凭据：左侧定宽标签，右侧内容与操作按钮；窄屏折为上下两行 */
@@ -34,9 +37,10 @@ const CredentialLine = ({ label, children }: { label: string; children: ReactNod
  *
  * 锁定态不渲染、不解密；密码 / TOTP 按需解密，其他凭据进入详情时解密整组用于展示 / 复制，
  * 两者都走 vaultSession 的 60 秒内存缓存。
+ * R91：头部标注「仅解锁后可见」；未开启 2FA 时提供「添加 TOTP」入口（打开编辑弹窗）。
  */
 export const AccountCredentials = observer(
-  ({ account, secretActions, onCredentialsSaved }: AccountCredentialsProps) => {
+  ({ account, secretActions, onCredentialsSaved, onAddTotp }: AccountCredentialsProps) => {
     const {
       password,
       passwordVisible,
@@ -76,7 +80,11 @@ export const AccountCredentials = observer(
     return (
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">凭据</CardTitle>
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <CardTitle className="text-base">凭据</CardTitle>
+            {/* R91：与 mockup 一致，凭据区标注数据来源（锁定态不渲染本组件） */}
+            <span className="text-muted-foreground shrink-0 text-xs">仅解锁后可见</span>
+          </div>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <CredentialLine label="账号标识">
@@ -122,18 +130,29 @@ export const AccountCredentials = observer(
             </CredentialLine>
           )}
 
-          {hasTotp && (
-            <CredentialLine label="两步验证">
-              {totpPending && !totp ? <span className="text-muted-foreground text-xs">解密中…</span> : null}
-              {totpError ? <p className="text-destructive text-xs">{totpError}</p> : null}
-              {totp ? <TotpCode secret={totp.secret} issuer={totp.issuer} account={totp.account} /> : null}
-              {!totp && !totpPending && !totpError && !autoRevealTotp ? (
-                <Button variant="outline" size="sm" className="w-fit" onClick={() => void loadTotp()}>
-                  显示动态码
+          <CredentialLine label="两步验证">
+            {hasTotp ? (
+              <>
+                {totpPending && !totp ? <span className="text-muted-foreground text-xs">解密中…</span> : null}
+                {totpError ? <p className="text-destructive text-xs">{totpError}</p> : null}
+                {totp ? <TotpCode secret={totp.secret} issuer={totp.issuer} account={totp.account} /> : null}
+                {!totp && !totpPending && !totpError && !autoRevealTotp ? (
+                  <Button variant="outline" size="sm" className="w-fit" onClick={() => void loadTotp()}>
+                    显示动态码
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-muted-foreground text-[13px]">未开启两步验证</span>
+                {/* R91：添加 TOTP 走编辑弹窗，复用既有账号更新接口写入密文 */}
+                <Button variant="outline" size="sm" className="w-fit" onClick={onAddTotp}>
+                  <Plus />
+                  添加 TOTP
                 </Button>
-              ) : null}
-            </CredentialLine>
-          )}
+              </div>
+            )}
+          </CredentialLine>
 
           <CredentialLine label="其他">
             <AccountOtherCredentials

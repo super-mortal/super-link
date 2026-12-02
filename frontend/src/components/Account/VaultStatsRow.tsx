@@ -9,10 +9,7 @@ export type VaultStatsType = {
   platforms: number;
 };
 
-/**
- * TODO(后续任务)：账号列表接口接入后由页面传入真实统计值。
- * 现在账号数据还不存在，统一渲染 0，避免锁定页出现空位。
- */
+/** 统计尚未返回时的兜底值（R91：真实数量来自 GET /api/accounts/stats） */
 export const EMPTY_VAULT_STATS: VaultStatsType = { total: 0, totpEnabled: 0, platforms: 0 };
 
 const STAT_ITEMS = [

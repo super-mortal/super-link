@@ -1,8 +1,8 @@
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
 import { LockKeyhole, ShieldAlert } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card.tsx';
-import { VaultStoreContext } from '@/store/storeContext.ts';
+import { StoreContext, VaultStoreContext } from '@/store/storeContext.ts';
 import { VaultSetupForm } from '@/components/Account/VaultSetupForm.tsx';
 import { VaultUnlockForm } from '@/components/Account/VaultUnlockForm.tsx';
 import { EMPTY_VAULT_STATS, VaultStatsRow, type VaultStatsType } from '@/components/Account/VaultStatsRow.tsx';
@@ -10,8 +10,8 @@ import { SecureContextWarning } from '@/components/Account/SecureContextWarning.
 
 type VaultLockScreenProps = {
   /**
-   * 账号统计占位：本任务账号数据还不存在，默认渲染 0。
-   * TODO(后续任务)：账号列表接口接入后由调用方传入真实统计（只含数量，不含账号内容）。
+   * 显式覆盖统计值（可选）。不传时使用 `GET /api/accounts/stats` 返回的真实数量；
+   * 该端点只含数量、不含账号内容，锁定态无需解锁即可读取（R91）。
    */
   stats?: VaultStatsType;
 };
@@ -25,9 +25,17 @@ type VaultLockScreenProps = {
  *
  * 整页居中、不挂在 Dashboard 侧栏里：锁定态不应让任何账号内容进入 DOM。
  */
-export const VaultLockScreen = observer(({ stats = EMPTY_VAULT_STATS }: VaultLockScreenProps) => {
+export const VaultLockScreen = observer(({ stats }: VaultLockScreenProps) => {
   const vault = useContext(VaultStoreContext);
+  const store = useContext(StoreContext);
   const isInitialized = vault.initialized === true;
+
+  // 锁定页统计（R91）：只拉数量，不需要 DEK；meta 加载完成后（初始化状态确定）再刷新一次
+  useEffect(() => {
+    void store.fetchAccountStats();
+  }, [store, vault.initialized]);
+
+  const liveStats = stats ?? store.accountStats ?? EMPTY_VAULT_STATS;
 
   return (
     <div className="bg-background flex min-h-screen w-full items-center justify-center p-4">
@@ -48,7 +56,7 @@ export const VaultLockScreen = observer(({ stats = EMPTY_VAULT_STATS }: VaultLoc
           {/* 未初始化时 VaultSetupForm 会给出更具体的 HTTP 阻塞说明，这里不再重复一条红条 */}
           {isInitialized && <SecureContextWarning />}
 
-          <VaultStatsRow stats={stats} />
+          <VaultStatsRow stats={liveStats} />
 
           {isInitialized ? <VaultUnlockForm /> : <VaultSetupForm />}
 

@@ -944,14 +944,22 @@ class Repository
 
 		$search = trim((string)($filters['search'] ?? ''));
 		if ($search !== '') {
-			// 三个条件共用 :search 参数；SQLite 允许同名命名参数重复出现。
-			// 只搜账号自身的明文字段，不再按分组名匹配（R51：分组已从账号库界面移除，
+			// 多个条件共用 :search 参数；SQLite 允许同名命名参数重复出现。
+			// 只搜账号自身的明文元数据，不再按分组名匹配（R51：分组已从账号库界面移除，
 			// 搜出「界面看不到分组」的命中会让用户困惑）。`group` 参数筛选能力保留。
 			// R88：备注已是明文，加入搜索范围；历史密文备注无法在服务端解密，不参与搜索。
+			// R91：授权站点（service / identifier）也是用户可见信息，一并纳入搜索，
+			// 但不返回授权明细——列表仍只给聚合后的 auth_count。
 			$where[] = "(name LIKE :search ESCAPE '\\'
 				OR platform LIKE :search ESCAPE '\\'
 				OR identifier LIKE :search ESCAPE '\\'
-				OR notes LIKE :search ESCAPE '\\')";
+				OR notes LIKE :search ESCAPE '\\'
+				OR EXISTS (
+					SELECT 1 FROM account_authorizations auth
+					WHERE auth.account_id = accounts.id
+						AND (auth.service LIKE :search ESCAPE '\\'
+							OR auth.identifier LIKE :search ESCAPE '\\')
+				))";
 			$bindings[':search'] = '%' . $this->escapeLike($search) . '%';
 		}
 

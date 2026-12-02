@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { Share2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { cn } from '@/lib/utils.ts';
 import { MODULES } from '@/lib/modules.ts';
@@ -44,6 +45,9 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
         const showNotes = visible.has('notes');
         const notesPending = !notes && Boolean(account.secrets?.notes);
         const showTotp = visible.has('totp');
+        // R91：授权数由列表接口聚合返回，列表与卡片 / 表格共用同一份 `auth_count`
+        const showAuthorizations = visible.has('authorizations');
+        const authCount = account.auth_count ?? 0;
         // 列表接口只给 totp 密文的存在性，是否有动态码由它推断（解密在 AccountTotpCode 内完成）
         const hasTotp = Boolean(account.secrets?.totp);
         // R87：密码明文与加载态按「账号 id + 密文指纹」取，默认掩码；未点击时不发起解密请求，
@@ -89,10 +93,16 @@ export const AccountList = ({ rows, visibleFields }: ModuleLayoutProps) => {
                     <NotesPendingHint />
                   ) : null)}
 
-                <div className="text-muted-foreground flex items-center gap-2 text-xs">
+                <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
                   <span>
                     {moduleConfig.dateLabel}：{formatCardDate(moduleConfig.dateOf(account))}
                   </span>
+                  {showAuthorizations && (
+                    <span className="inline-flex items-center gap-1" title={`${authCount} 个授权站点`}>
+                      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      授权 {authCount}
+                    </span>
+                  )}
                   {/* 已开启 2FA 直接展示紧凑动态码（与卡片 / 表格共用一份计时与格式化）；未开启只显示状态 */}
                   {showTotp &&
                     (hasTotp ? (

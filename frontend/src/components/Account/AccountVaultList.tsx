@@ -52,7 +52,8 @@ import Loading from '@/layouts/Loading.tsx';
  * 与书签 / Skill 的 `ModuleList` 共用同一套外壳控件（视图 / 搜索 / 排序 / 分页 /
  * 批量操作条）与列集合，差异只在数据来源与查询方式：
  * - 账号数据走 `mainStore.accounts`，搜索 / 平台 / 排序由服务端处理
- *   （密码等密文字段服务端不可搜；备注自 R88 起为明文，已纳入搜索），筛选条件变化即重新 `fetchAccounts`；
+ *   （密码等密文字段服务端不可搜；备注自 R88 起为明文、授权站点名称自 R91 起纳入搜索），
+ *   筛选条件变化即重新 `fetchAccounts`；
  * - 分页仍在前端做：不传 page / per-page，后端返回全量过滤结果（与 Skill 列表一致）；
  * - 排序态只是 URL 的镜像——服务端已排序，这里不挂 `getSortedRowModel`，
  *   避免同一列被二次排序（`password_updated_at` 排序甚至没有对应列）；
@@ -378,7 +379,7 @@ export const AccountVaultList = observer(() => {
                   <FieldToggler columns={fieldColumns} onChange={updateColumnVisibility} />
                 </DropdownMenuContent>
               </DropdownMenu>
-              <Search table={table} globalFilter={globalFilter} />
+              <Search table={table} globalFilter={globalFilter} placeholder="搜索账号、平台或授权站点..." />
               <Sorter sorts={sortOptions} selectedSort={selectedSortKey} onChange={updateSorting} />
             </>
           }

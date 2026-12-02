@@ -11,9 +11,16 @@ interface DataTableToolbarProps<TData> {
   globalFilter: string;
   /** 允许外层控制宽度，列表页用 flex-1 撑满中间区域 */
   className?: string;
+  /** 模块自定义占位文案；缺省沿用通用「搜索...」 */
+  placeholder?: string;
 }
 
-export function Search<TData>({ table, globalFilter, className }: DataTableToolbarProps<TData>) {
+export function Search<TData>({
+  table,
+  globalFilter,
+  className,
+  placeholder = '搜索...',
+}: DataTableToolbarProps<TData>) {
   const isFiltered = globalFilter.length > 0;
 
   const updateSearch = (value: string) => {
@@ -32,7 +39,7 @@ export function Search<TData>({ table, globalFilter, className }: DataTableToolb
         }}
         name="search"
         className="h-9 pl-6"
-        placeholder="搜索..."
+        placeholder={placeholder}
       />
       <InputGroupAddon>
         <SearchIcon />

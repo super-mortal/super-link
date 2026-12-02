@@ -14,7 +14,6 @@ import { ServerDockerSection } from '@/components/Server/ServerDockerSection.tsx
 import { ServerFormDialog } from '@/components/Server/ServerFormDialog.tsx';
 import { ServerInstallCard } from '@/components/Server/ServerInstallCard.tsx';
 import { ServerMetricsSection } from '@/components/Server/ServerMetricsSection.tsx';
-import { ServerNoteCard } from '@/components/Server/ServerNoteCard.tsx';
 import { ServerResetTokenDialog } from '@/components/Server/ServerResetTokenDialog.tsx';
 import { ServerStatusNotice } from '@/components/Server/ServerStatusNotice.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
@@ -32,9 +31,9 @@ const POLL_INTERVAL_MS = 30_000;
 /**
  * `/servers/:serverID` 服务器详情页（PRD §5.5，决策 D5：账号库式独立外壳、无解锁态）。
  *
- * 结构：返回行 → 头部（名称 / 分组 / 四态徽章 / 系统信息 / 开机时长与负载 / 最后回传 + 操作区）
- * → 非在线态提示条 → 图表区（task13：recharts 三图 + 范围切换）→ 两栏：磁盘区 /
- * Docker 区（task14）+ 备注卡 + 右栏基本信息 / 接入信息卡。
+ * 结构：返回行 → 头部（名称 / 分组 / 四态徽章 / 系统信息 / 开机时长与负载 / 最后回传 + 操作区
+ * 与备注文字）→ 非在线态提示条 → 图表区（task13：recharts 三图 + 范围切换）→ 两栏：磁盘区 /
+ * Docker 区（task14）+ 右栏基本信息 / 接入信息卡。
  *
  * 数据口径（对照 ServersDetailController 真实出参）：
  * - detail 接口只回 `server`（公开字段 + 连接状态）与 `docker`，**不含指标快照**；
@@ -121,26 +120,6 @@ export const ServerDetailPage = observer(() => {
     } finally {
       setPauseOpen(false);
     }
-  };
-
-  /**
-   * 备注卡内联保存（refinements §3）：PATCH 只带 note，未传字段保持原值；
-   * 空串等价清空（后端 ServerPayload::optionalText 允许空串，列 NOT NULL DEFAULT ''）。
-   * 成功提示由 store.updateServer 按后端 message（「服务器更新成功」）负责，这里不再
-   * 重复 toast；成功后重拉详情让备注卡回到展示态。失败返回 false，卡片保留编辑态。
-   */
-  const handleSaveNote = async (note: string) => {
-    if (!detail) {
-      return false;
-    }
-
-    const ok = await store.updateServer(detail.server.id, { note });
-    if (!ok) {
-      return false;
-    }
-
-    reloadDetail();
-    return true;
   };
 
   // 直接进入详情（非列表跳转）时没有历史记录，退回服务器列表
@@ -357,10 +336,6 @@ export const ServerDetailPage = observer(() => {
                   {/* Docker 区（task14，PRD §5.3 / §5.5）：容器表格（名称 / 状态 / CPU / 内存 /
                       网络）；detail.docker 随 30s 轮询自动刷新，空态二分见组件注释 */}
                   <ServerDockerSection containers={detail.docker} hasReported={detail.server.last_report_at !== null} />
-
-                  {/* 备注卡（refinements §3）：常驻，空态给「添加」、有备注给「编辑」；
-                      内联保存走 handleSaveNote（updateServer({ note }) + 重拉详情） */}
-                  <ServerNoteCard note={detail.server.note} onSave={handleSaveNote} />
                 </div>
 
                 <div className="flex flex-col gap-4">

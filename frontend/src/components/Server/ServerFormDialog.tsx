@@ -216,11 +216,16 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
                           <Textarea
                             {...field}
                             rows={3}
+                            maxLength={MAX_NOTE_LENGTH}
                             placeholder="用途、位置等（可选）"
                             disabled={submitting}
                             className="max-h-40 min-h-16"
                           />
                         </FormControl>
+                        {/* 实时字数（R71）：与后端 ServerPayload::MAX_NOTE_LENGTH 对齐，防止提交后才报错 */}
+                        <p className="text-muted-foreground text-right text-xs tabular-nums">
+                          {field.value.length}/{MAX_NOTE_LENGTH}
+                        </p>
                         <FormMessage />
                       </FormItem>
                     )}

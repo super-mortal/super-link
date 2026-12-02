@@ -44,8 +44,9 @@ const ServerSystemLine = ({ server, memTotal }: { server: ServerWithStatusType; 
 /**
  * 详情页头部（PRD §5.5，原型 detail-headcard / acc-detail-head）：
  * 头像 + 名称 + 分组徽章 + 四态状态徽章；两行元信息（系统信息 / 运行时长 · 负载 · 最后回传）；
- * 右侧操作区（编辑 / 暂停恢复 / 重置 Token / 删除）。
- * <640px 操作按钮只留图标（原型 .detail-actions .acc-btn-label 的隐藏断点）。
+ * 右侧操作区（编辑 / 暂停恢复 / 重置 Token / 删除）+ 按钮行下方备注文字（R71）。
+ * <640px 操作按钮只留图标（原型 .detail-actions .acc-btn-label 的隐藏断点）；
+ * <900px 信息区与操作区纵向排列，备注行占满整行。
  */
 export const ServerDetailHeader = ({
   server,
@@ -58,9 +59,10 @@ export const ServerDetailHeader = ({
 }: ServerDetailHeaderProps) => {
   const online = server.status === 'online';
   const paused = server.paused;
+  const note = server.note.trim();
 
   return (
-    <div className="bg-card flex flex-wrap items-start justify-between gap-4 rounded-xl border p-5">
+    <div className="bg-card flex flex-wrap items-start justify-between gap-4 rounded-xl border p-5 max-[900px]:flex-col max-[900px]:items-stretch">
       <div className="flex min-w-0 items-start gap-3.5">
         <div className="bg-secondary flex size-12 shrink-0 items-center justify-center rounded-lg">
           <Server className="size-6" aria-hidden="true" />
@@ -103,29 +105,37 @@ export const ServerDetailHeader = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" onClick={onEdit}>
-          <Pencil />
-          <span className="hidden sm:inline">编辑</span>
-        </Button>
-        <Button variant="outline" size="sm" onClick={onTogglePause}>
-          {paused ? <Play /> : <Pause />}
-          <span className="hidden sm:inline">{paused ? '恢复监控' : '暂停监控'}</span>
-        </Button>
-        <Button variant="outline" size="sm" onClick={onResetToken}>
-          <RotateCw />
-          <span className="hidden sm:inline">重置 Token</span>
-        </Button>
-        {/* 删除用描边 +  destructive 文字色（与账号库详情头部同款，不用实心红，避免头部过重） */}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onDelete}
-          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 />
-          <span className="hidden sm:inline">删除</span>
-        </Button>
+      {/* 右侧操作区 + 备注行（R71）：备注与按钮行同宽、左边缘对齐（w-0 min-w-full 不参与
+          列宽计算，列宽由按钮行决定），单行省略、title 悬浮全文；不显示标签与独立编辑按钮，
+          编辑统一走上方「编辑」弹窗。 */}
+      <div className="flex min-w-0 flex-col items-end gap-2 max-[900px]:w-full">
+        <div className="flex flex-nowrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={onEdit}>
+            <Pencil />
+            <span className="hidden sm:inline">编辑</span>
+          </Button>
+          <Button variant="outline" size="sm" onClick={onTogglePause}>
+            {paused ? <Play /> : <Pause />}
+            <span className="hidden sm:inline">{paused ? '恢复监控' : '暂停监控'}</span>
+          </Button>
+          <Button variant="outline" size="sm" onClick={onResetToken}>
+            <RotateCw />
+            <span className="hidden sm:inline">重置 Token</span>
+          </Button>
+          {/* 删除用描边 +  destructive 文字色（与账号库详情头部同款，不用实心红，避免头部过重） */}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onDelete}
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 />
+            <span className="hidden sm:inline">删除</span>
+          </Button>
+        </div>
+        <p className="text-muted-foreground w-0 min-w-full truncate text-left text-[13px]" title={note || undefined}>
+          {note || '暂无备注'}
+        </p>
       </div>
     </div>
   );

@@ -2,8 +2,8 @@ package main
 
 import "testing"
 
-// df -P -k 输出 fixture（覆盖：真实块设备 / tmpfs / udev / squashfs / proc /
-// 零块设备 / bind mount / 挂载点含空格）
+// df -P -k 输出 fixture（覆盖：根盘 / 非根真实块设备 / bind mount / tmpfs /
+// udev / squashfs / proc / 零块设备 / 挂载点含空格）
 const dfFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
 /dev/sda1        41251136  12345678  26884320      32% /
 /dev/sdb1        41251136  12345678  26884320      32% /data
@@ -16,7 +16,7 @@ proc                      0         0         0        - /proc
 /dev/sdd1           100000     40000     60000      40% /mnt/my disk
 `
 
-// /proc/self/mountinfo fixture：major:minor + fstype + 八进制转义挂载点
+// /proc/self/mountinfo fixture：fstype + 八进制转义挂载点
 const mountinfoFixture = `25 30 0:22 / / rw,relatime - ext4 /dev/sda1 rw
 26 30 0:23 / /data rw,relatime - ext4 /dev/sdb1 rw
 27 30 0:23 / /bind-of-data rw,relatime - ext4 /dev/sdb1 rw
@@ -24,6 +24,35 @@ const mountinfoFixture = `25 30 0:22 / / rw,relatime - ext4 /dev/sda1 rw
 30 25 0:1 / /proc rw,nosuid,nodev - proc proc rw
 31 25 0:24 / /mnt/empty rw,relatime - ext4 /dev/sdc1 rw
 32 25 8:1 / /mnt/my\040disk rw,relatime shared:7 master:1 - ext4 /dev/sdd1 rw
+`
+
+// dfRootOverlayFixture 根盘为 overlay（容器 / 伪文件系统）
+const dfRootOverlayFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
+overlay           100000     40000     60000      40% /
+`
+
+const mountinfoRootOverlayFixture = `25 30 0:22 / / rw,relatime - overlay overlay rw
+`
+
+// dfRootZeroFixture 根盘 total 为 0（伪文件系统）
+const dfRootZeroFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sda1                0         0         0        - /
+`
+
+// dfSysrootFixture immutable 系统：没有 "/" 挂载行，只有 /sysroot
+const dfSysrootFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sda3        41251136  12345678  26884320      32% /sysroot
+/dev/sdb1        41251136  12345678  26884320      32% /data
+`
+
+const mountinfoSysrootFixture = `20 30 0:21 / /sysroot rw,relatime - ext4 /dev/sda3 rw
+26 30 0:23 / /data rw,relatime - ext4 /dev/sdb1 rw
+`
+
+// dfNoRootFixture 只有非根挂载点
+const dfNoRootFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
+/dev/sdb1        41251136  12345678  26884320      32% /data
+/dev/sdd1        41251136  12345678  26884320      32% /mnt/my disk
 `
 
 func TestParseDfOutput(t *testing.T) {
@@ -52,51 +81,82 @@ func TestParseMountinfo(t *testing.T) {
 	if len(mounts) != 7 {
 		t.Fatalf("应解析出 7 个挂载点，实际 %d", len(mounts))
 	}
-	root := mounts["/"]
-	if root.fsType != "ext4" || root.majorMinor != "0:22" {
+	if root := mounts["/"]; root.fsType != "ext4" {
 		t.Fatalf("根挂载点解析错误：%+v", root)
 	}
 	// 可选字段（shared:7 master:1）不影响定位；挂载点转义应还原
-	my := mounts["/mnt/my disk"]
-	if my.fsType != "ext4" || my.majorMinor != "8:1" {
+	if my := mounts["/mnt/my disk"]; my.fsType != "ext4" {
 		t.Fatalf("带可选字段与转义挂载点的行解析错误：%+v", my)
 	}
 }
 
-func TestFilterDiskEntries(t *testing.T) {
+func TestFilterDiskEntriesKeepsRootOnly(t *testing.T) {
 	mounts := parseMountinfoContent(mountinfoFixture)
-	disks := filterDiskEntries(parseDfOutput(dfFixture), mounts)
+	disks := filterDiskEntries(parseDfOutput(dfFixture), mounts, "/")
 
-	// 预期只剩 3 个：/（0:22）、/data（0:23 首个）、/mnt/my disk（8:1）
-	// /bind-of-data 按 major:minor 去重；/dev/shm 按 fstype(tmpfs) 排除；
-	// /dev 按 df 源列名(udev) 兜底排除；/snap/core 按源列名(squashfs) 兜底；
-	// /proc 按 fstype 排除；/mnt/empty 零块设备排除
-	if len(disks) != 3 {
-		t.Fatalf("应剩 3 个真实块设备挂载点，实际 %d：%+v", len(disks), disks)
+	// 只剩根盘：/data、/bind-of-data（真实块设备）、/dev/shm（tmpfs）、
+	// /dev（udev）、/snap/core（squashfs）、/proc、/mnt/empty（零块）、
+	// /mnt/my disk 全部因非根挂载点被排除
+	if len(disks) != 1 {
+		t.Fatalf("应只剩 1 个根文件系统，实际 %d：%+v", len(disks), disks)
 	}
 	if disks[0].Mount != "/" || disks[0].Total != 41251136*1024 || disks[0].Used != 12345678*1024 {
 		t.Fatalf("根分区结果错误：%+v", disks[0])
 	}
-	if disks[1].Mount != "/data" {
-		t.Fatalf("第二个应为 /data（/bind-of-data 被 major:minor 去重），实际 %q", disks[1].Mount)
-	}
-	if disks[2].Mount != "/mnt/my disk" {
-		t.Fatalf("含空格挂载点应保留，实际 %q", disks[2].Mount)
+}
+
+func TestFilterDiskEntriesExcludesNonRoot(t *testing.T) {
+	// 只有非根挂载点时不上报任何磁盘
+	disks := filterDiskEntries(parseDfOutput(dfNoRootFixture), nil, "/")
+	if len(disks) != 0 {
+		t.Fatalf("非根挂载点应全部排除，实际 %+v", disks)
 	}
 }
 
-func TestFilterDiskEntriesWithoutMountinfo(t *testing.T) {
-	// mountinfo 整体缺失（读不到）时：按 df 源列名兜底排除，不去重——
-	// bind mount 会重复出现，但「宁留勿丢」，Hub 对重复 mount 有拒包保护
-	disks := filterDiskEntries(parseDfOutput(dfFixture), nil)
-	mounts := make([]string, 0, len(disks))
-	for _, d := range disks {
-		mounts = append(mounts, d.Mount)
+func TestFilterDiskEntriesRootZeroBlocks(t *testing.T) {
+	// 根盘 total=0（伪文件系统）返回空列表，不影响调用方
+	disks := filterDiskEntries(parseDfOutput(dfRootZeroFixture), nil, "/")
+	if len(disks) != 0 {
+		t.Fatalf("零块设备根盘应返回空列表，实际 %+v", disks)
 	}
-	// /dev/shm(tmpfs)、/dev(udev)、/snap/core(squashfs) 被源列名兜底排除；
-	// /proc 源列名排除 + 零块；/mnt/empty 零块排除；其余 4 行（含 bind 副本）保留
-	if len(disks) != 4 {
-		t.Fatalf("无 mountinfo 时应剩 4 行（含 bind 副本），实际 %d：%v", len(disks), mounts)
+}
+
+func TestFilterDiskEntriesRootOverlay(t *testing.T) {
+	mounts := parseMountinfoContent(mountinfoRootOverlayFixture)
+	disks := filterDiskEntries(parseDfOutput(dfRootOverlayFixture), mounts, "/")
+	if len(disks) != 0 {
+		t.Fatalf("overlay 根盘应返回空列表，实际 %+v", disks)
+	}
+}
+
+func TestFilterDiskEntriesRootOverlayWithoutMountinfo(t *testing.T) {
+	// mountinfo 缺失时按 df 源列名兜底：根盘源名为 overlay 也返回空
+	disks := filterDiskEntries(parseDfOutput(dfRootOverlayFixture), nil, "/")
+	if len(disks) != 0 {
+		t.Fatalf("源名为 overlay 的根盘应返回空列表，实际 %+v", disks)
+	}
+}
+
+func TestFilterDiskEntriesSysrootFallback(t *testing.T) {
+	mounts := parseMountinfoContent(mountinfoSysrootFixture)
+	// 根挂载点为 "/" 但 df 没有该行时，回退 immutable 系统的 /sysroot
+	disks := filterDiskEntries(parseDfOutput(dfSysrootFixture), mounts, "/")
+	if len(disks) != 1 || disks[0].Mount != "/sysroot" || disks[0].Total != 41251136*1024 {
+		t.Fatalf("应回退到 /sysroot 根盘，实际 %+v", disks)
+	}
+
+	// rootMountPoint 已判定为 /sysroot 时直接命中
+	disks = filterDiskEntries(parseDfOutput(dfSysrootFixture), mounts, diskRootFallback)
+	if len(disks) != 1 || disks[0].Mount != "/sysroot" {
+		t.Fatalf("rootMount 为 /sysroot 时应直接命中，实际 %+v", disks)
+	}
+}
+
+func TestFilterDiskEntriesRootWithoutMountinfo(t *testing.T) {
+	// mountinfo 读不到时根盘仍保留（源名 /dev/sda1 不在排除清单）
+	disks := filterDiskEntries(parseDfOutput(dfFixture), nil, "/")
+	if len(disks) != 1 || disks[0].Mount != "/" {
+		t.Fatalf("无 mountinfo 时应保留根盘，实际 %+v", disks)
 	}
 }
 

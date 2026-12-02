@@ -1,20 +1,22 @@
-// 磁盘采集器（口径：PRD docs/prd/server.md §5.3「磁盘」；对照 beszel
-// agent/disk.go 的真实设备过滤思路）
+// 磁盘采集器（口径：PRD docs/prd/refinements-v0.1.3-3.md §3 R64 / §2 D1，
+// 对齐 beszel agent/disk.go 的默认口径：只监控根文件系统）
 //
-// 数据源组合（PRD 定稿 df -P，按 PRD 来）：
+// 数据源组合：
 //   - 用量数字：df -P -k 输出（-P 为 POSIX 单行格式，不折行、挂载点含空格
 //     也能按列切分；-k 固定 1024 字节块——POSIX 下 -P 默认 512 字节块，
 //     显式 -k 消除单位歧义）；
-//   - 类型与去重键：/proc/self/mountinfo（fstype 用于排除清单，
-//     major:minor 用于 bind mount 去重）。
-// 排除清单（PRD §5.3「只统计真实块设备」，封闭）：proc、sysfs、tmpfs、
-// devtmpfs、overlay、squashfs 及零块设备。其余伪文件系统（cgroup /
-// devpts / mqueue 等）df 本身不列出或 total 为 0，被零块规则兜底。
-// bind mount 与同设备多挂载点用量完全相同，按 (major:minor) 只留第一个。
+//   - 文件系统类型：/proc/self/mountinfo（fstype 用于伪文件系统排除）。
 //
-// 选 mountinfo 而非 /proc/mounts 拿 major:minor 的原因：/proc/mounts 没有
-// 该字段；statfs(2) 的 fsid 也能拿到，但要逐挂载点系统调用且
-// syscall.Statfs 是 Linux 专属（破坏 Windows 交叉编译与单测）。
+// 上报口径：只保留 mountpoint 为 "/" 的根文件系统。immutable 系统（如
+// Fedora Silverblue）真实根挂在 /sysroot，与 beszel 一致回退到 "/sysroot"。
+// 其余所有挂载点（NFS / CSI / bind / docker 的 /etc/hosts 等）一律不上报；
+// 额外挂载点配置本轮不做。
+//
+// 伪文件系统排除保留（PRD §5.3「只统计真实块设备」，封闭清单）：proc、sysfs、
+// tmpfs、devtmpfs、overlay、squashfs 及零块设备。根盘若是这些非真实块设备，
+// 返回空 disks 并写警告日志，不影响其他指标（Hub 接受空 disks）。mountinfo
+// 读不到时按 df 源名列兜底排除。
+//
 // 跨平台取舍同 cpu.go：非 Linux 运行期 df / mountinfo 缺失，降级为空列表
 // + 日志（Hub 接受空 disks，不影响其余指标——PRD §5.3）。
 
@@ -42,6 +44,10 @@ type DiskUsage struct {
 // task19 的回传循环
 const dfTimeout = 10 * time.Second
 
+// diskRootFallback immutable 系统（ostree 系）的根文件系统挂载点；与
+// beszel agent/disk.go 的 getRootMountPoint 一致
+const diskRootFallback = "/sysroot"
+
 // excludedFsTypes 伪文件系统排除清单（PRD §5.3，封闭）
 var excludedFsTypes = map[string]bool{
 	"proc":     true,
@@ -66,8 +72,6 @@ var excludedFsNames = map[string]bool{
 
 // mountInfo /proc/self/mountinfo 中本采集关心的字段
 type mountInfo struct {
-	// majorMinor "major:minor"：bind mount 去重键（PRD §5.3）
-	majorMinor string
 	// fsType 文件系统类型：排除清单依据（比 df 源列名权威）
 	fsType string
 }
@@ -80,7 +84,7 @@ type dfEntry struct {
 	mount  string
 }
 
-// collectDisks 采集磁盘用量：df 拿数字，mountinfo 拿类型与去重键
+// collectDisks 采集磁盘用量：df 拿数字，mountinfo 拿类型；只保留根文件系统
 func collectDisks() []DiskUsage {
 	ctx, cancel := context.WithTimeout(context.Background(), dfTimeout)
 	defer cancel()
@@ -90,25 +94,50 @@ func collectDisks() []DiskUsage {
 		return []DiskUsage{}
 	}
 	mounts := readMountinfo()
-	return filterDiskEntries(parseDfOutput(string(out)), mounts)
+	return filterDiskEntries(parseDfOutput(string(out)), mounts, rootMountPoint())
 }
 
-// readMountinfo 读 /proc/self/mountinfo，建「挂载点 → major:minor + fstype」表
+// rootMountPoint 返回根文件系统挂载点。默认 "/"；ostree 系 immutable 系统
+// （Fedora Silverblue / CoreOS / Flatcar / 原子版 RHEL / CentOS）真实根在
+// "/sysroot"，与 beszel 的 getRootMountPoint 判定一致。
+func rootMountPoint() string {
+	if data, err := os.ReadFile("/etc/os-release"); err == nil {
+		content := string(data)
+		if strings.Contains(content, "fedora") && strings.Contains(content, "silverblue") ||
+			strings.Contains(content, "coreos") ||
+			strings.Contains(content, "flatcar") ||
+			strings.Contains(content, "rhel-atomic") ||
+			strings.Contains(content, "centos-atomic") {
+			if _, err := os.Stat(diskRootFallback); err == nil {
+				return diskRootFallback
+			}
+		}
+	}
+	// /run/ostree 是 ostree 系系统的可靠标记
+	if _, err := os.Stat("/run/ostree"); err == nil {
+		if _, err := os.Stat(diskRootFallback); err == nil {
+			return diskRootFallback
+		}
+	}
+	return "/"
+}
+
+// readMountinfo 读 /proc/self/mountinfo，建「挂载点 → fstype」表
 //
 // 行格式（内核 Documentation/filesystems/proc.txt）：
 //
 //	36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue
 //	(1)(2)(3)   (4)   (5)   ...          可选字段...      -  (9)   (10)      (11)
 //
-// (3) 是 major:minor；(5) 之后到 "-" 分隔符之前是任意长度的可选字段
-// （shared:X / master:X / tag:value），故定位 "-" 后再取其后两项（fstype
-// 与源设备）。挂载点在 mountinfo 里以八进制转义表示（空格 \040 等），
-// 需反转义才能与 df 输出的原始路径对齐。同一挂载点被重复挂载（overmount）
-// 时后出现者才是可见的那个（与 df 一致），故后者覆盖前者。
+// (5) 之后到 "-" 分隔符之前是任意长度的可选字段（shared:X / master:X /
+// tag:value），故定位 "-" 后再取其后一项（fstype）。挂载点在 mountinfo 里以
+// 八进制转义表示（空格 \040 等），需反转义才能与 df 输出的原始路径对齐。
+// 同一挂载点被重复挂载（overmount）时后出现者才是可见的那个（与 df 一致），
+// 故后者覆盖前者。
 func readMountinfo() map[string]mountInfo {
 	data, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
-		slog.Warn("读取 /proc/self/mountinfo 失败，磁盘去重降级为按名排除", "error", err)
+		slog.Warn("读取 /proc/self/mountinfo 失败，磁盘类型判断降级为按名排除", "error", err)
 		return nil
 	}
 	return parseMountinfoContent(string(data))
@@ -127,14 +156,11 @@ func parseMountinfoContent(content string) map[string]mountInfo {
 				break
 			}
 		}
-		// sep < 5 时 fields[4]（挂载点）不存在；sep+2 越界则没有 fstype
-		if sep < 5 || sep+2 >= len(fields) {
+		// sep < 5 时 fields[4]（挂载点）不存在；sep+1 越界则没有 fstype
+		if sep < 5 || sep+1 >= len(fields) {
 			continue
 		}
-		mounts[unescapeMountPath(fields[4])] = mountInfo{
-			majorMinor: fields[2],
-			fsType:     fields[sep+1],
-		}
+		mounts[unescapeMountPath(fields[4])] = mountInfo{fsType: fields[sep+1]}
 	}
 	return mounts
 }
@@ -178,37 +204,44 @@ func parseDfOutput(out string) []dfEntry {
 	return entries
 }
 
-// filterDiskEntries 应用排除清单与去重（口径集中在此，便于测试）：
-//   - 零块设备（total=0）直接排除——cgroup / devpts 等伪文件系统；
-//   - mountinfo 有条目：按 fstype 过排除清单，按 (major:minor) 去重，
-//     bind mount / 同设备多挂载点只留第一个（PRD §5.3）；
-//   - mountinfo 无条目（异常）：按 df 源名列兜底排除，不去重（宁留勿丢）；
-//   - 挂载点再防御性去重一次：Hub 对同一快照内重复 mount 拒整包
-//     （AgentReportController::parseDisks），df 正常不会重复。
-func filterDiskEntries(entries []dfEntry, mounts map[string]mountInfo) []DiskUsage {
-	disks := make([]DiskUsage, 0, len(entries))
-	seenDevice := make(map[string]bool, len(entries))
-	seenMount := make(map[string]bool, len(entries))
-	for _, e := range entries {
-		if e.total == 0 {
-			continue
-		}
-		if mi, ok := mounts[e.mount]; ok {
-			if excludedFsTypes[mi.fsType] {
-				continue
-			}
-			if seenDevice[mi.majorMinor] {
-				continue
-			}
-			seenDevice[mi.majorMinor] = true
-		} else if excludedFsNames[e.source] {
-			continue
-		}
-		if seenMount[e.mount] {
-			continue
-		}
-		seenMount[e.mount] = true
-		disks = append(disks, DiskUsage{Mount: e.mount, Used: e.used, Total: e.total})
+// filterDiskEntries 只保留根文件系统（口径集中在此，便于测试）：
+//   - 优先取 rootMount；取不到且它并非 /sysroot 时回退 /sysroot（immutable
+//     系统真实根）；
+//   - 根盘零块设备（total=0）或 fstype 命中伪文件系统清单时返回空列表并
+//     写警告（mountinfo 缺失时退回按 df 源列名判断）；
+//   - 其他挂载点（NFS / CSI / bind / docker 的 /etc/hosts 等）一律丢弃，
+//     原 major:minor 去重随「只保留根盘」自然失效，已删除。
+func filterDiskEntries(entries []dfEntry, mounts map[string]mountInfo, rootMount string) []DiskUsage {
+	root, ok := findDfEntry(entries, rootMount)
+	if !ok && rootMount != diskRootFallback {
+		root, ok = findDfEntry(entries, diskRootFallback)
 	}
-	return disks
+	if !ok {
+		slog.Warn("未找到根文件系统挂载点，本次上报空列表", "mount", rootMount)
+		return []DiskUsage{}
+	}
+	if root.total == 0 {
+		slog.Warn("根文件系统块设备为空，本次上报空列表", "mount", root.mount)
+		return []DiskUsage{}
+	}
+	if mi, ok := mounts[root.mount]; ok {
+		if excludedFsTypes[mi.fsType] {
+			slog.Warn("根文件系统为伪文件系统，本次上报空列表", "mount", root.mount, "fstype", mi.fsType)
+			return []DiskUsage{}
+		}
+	} else if excludedFsNames[root.source] {
+		slog.Warn("根文件系统源名为伪文件系统，本次上报空列表", "mount", root.mount, "source", root.source)
+		return []DiskUsage{}
+	}
+	return []DiskUsage{{Mount: root.mount, Used: root.used, Total: root.total}}
+}
+
+// findDfEntry 查找指定挂载点的 df 行（精确匹配）
+func findDfEntry(entries []dfEntry, mount string) (dfEntry, bool) {
+	for _, e := range entries {
+		if e.mount == mount {
+			return e, true
+		}
+	}
+	return dfEntry{}, false
 }

@@ -92,9 +92,10 @@ export const ServerInstallCard = ({ server, onResetForCopy }: ServerInstallCardP
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-base">接入信息</CardTitle>
-        <CardAction className="flex items-center gap-2">
+      {/* 头部改为 flex-wrap：窄列时两个长文字按钮换行到下一行，标题不被 grid 右列挤成竖排（R79） */}
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-base whitespace-nowrap">接入信息</CardTitle>
+        <CardAction className="ml-auto flex flex-wrap items-center justify-end gap-2 self-center">
           <Button variant="outline" size="sm" onClick={() => handleCopy('install')}>
             <Copy />
             复制安装命令

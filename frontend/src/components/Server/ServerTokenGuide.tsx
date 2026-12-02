@@ -19,8 +19,8 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
   const installPrompt = buildInstallPrompt(window.location.origin, token);
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="flex flex-col gap-2">
+    <div className="flex min-w-0 flex-col gap-5">
+      <section className="flex min-w-0 flex-col gap-2">
         <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
           <KeyRound className="size-3.5" aria-hidden="true" />
           Agent Token（仅此一次完整展示）
@@ -48,7 +48,7 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
         </p>
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className="flex min-w-0 flex-col gap-2">
         <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
           <Terminal className="size-3.5" aria-hidden="true" />
           安装命令（一行，拷贝到被监控机器执行）
@@ -73,7 +73,7 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
         </p>
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className="flex min-w-0 flex-col gap-2">
         <h3 className="flex items-center gap-1.5 text-[13px] font-semibold">
           <Bot className="size-3.5" aria-hidden="true" />
           AI 安装提示词（可直接粘贴给 AI）

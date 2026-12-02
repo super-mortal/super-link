@@ -1,30 +1,48 @@
 import type { KeyboardEvent } from 'react';
 import { Folder } from 'lucide-react';
 import { cn } from '@/lib/utils.ts';
-import { formatServerLastReport, formatServerPercent } from '@/lib/serverFormat.ts';
+import {
+  formatServerCapacity,
+  formatServerLastReport,
+  formatServerPercent,
+  formatServerUsage,
+} from '@/lib/serverFormat.ts';
 import { UsageMeter, diskPct, meterTone, type MeterTone } from '@/components/Server/UsageMeter.tsx';
 import { ServerStatusBadge } from '@/components/Server/ServerStatusBadge.tsx';
 import type { ServerItemType } from '@/lib/types.ts';
 
 type ListMetricProps = {
   label: string;
-  /** null = 无快照或数据缺失：展示「—」而非 0%（与原型 serverListRowHtml 同口径） */
+  /** 展示文本：CPU 为百分比，内存 / 磁盘为「已用 / 总量」（R65 / D3）；无数据由调用方传「—」 */
+  valueText: string;
+  /** null = 无快照或数据缺失：细条宽度按 0 渲染（与原型 serverListRowHtml 同口径） */
   pct: number | null;
   tone: MeterTone;
   /** 磁盘指标附带类：窄屏隐藏等响应式控制在调用方 */
   className?: string;
+  /** 「已用 / 总量」比百分比长，数值列改为自适应宽度（原型 .srv-metric.wide） */
+  wide?: boolean;
   title?: string;
 };
 
 /** 列表视图指标：标签 + 数值 + 细条（细条复用共享 UsageMeter，禁止另写阈值 / 配色） */
-const ListMetric = ({ label, pct, tone, className, title }: ListMetricProps) => (
+const ListMetric = ({ label, valueText, pct, tone, className, wide, title }: ListMetricProps) => (
   <span
-    className={cn('text-muted-foreground inline-flex w-32 items-center gap-1.5 text-xs whitespace-nowrap', className)}
+    className={cn(
+      'text-muted-foreground inline-flex items-center gap-1.5 text-xs whitespace-nowrap',
+      wide ? 'w-auto' : 'w-32',
+      className
+    )}
     title={title}
   >
     <span className="shrink-0">{label}</span>
-    <b className="text-foreground w-9 shrink-0 text-right text-xs font-medium tabular-nums">
-      {pct === null ? '—' : formatServerPercent(pct)}
+    <b
+      className={cn(
+        'text-foreground shrink-0 text-right text-xs font-medium tabular-nums',
+        wide ? 'w-auto min-w-9' : 'w-9'
+      )}
+    >
+      {valueText}
     </b>
     <UsageMeter pct={pct ?? 0} tone={tone} className="h-1.5 min-w-6 flex-1" />
   </span>
@@ -67,8 +85,8 @@ export const ServerListRow = ({ server, onOpen }: ServerListRowProps) => {
 
   const systemInfo = server.os_name
     ? `${server.os_name}${server.cpu_cores ? ` · ${server.cpu_cores} 核` : ''}${
-        server.ip_address && server.ip_address !== '—' ? ` · ${server.ip_address}` : ''
-      }`
+        snapshot && snapshot.mem_total > 0 ? ` · 内存 ${formatServerCapacity(snapshot.mem_total)}` : ''
+      }${server.ip_address && server.ip_address !== '—' ? ` · ${server.ip_address}` : ''}`
     : '';
 
   // 最近上报：在线显示相对时间，离线 / 暂停 / 未连接用状态短文案（原型同款，窄列更稳定）
@@ -115,13 +133,26 @@ export const ServerListRow = ({ server, onOpen }: ServerListRowProps) => {
 
       {/* 指标组：<860px 整组隐藏，状态列此时宽度自适应 */}
       <div className="hidden shrink-0 items-center gap-3.5 min-[860px]:flex">
-        <ListMetric label="CPU" pct={cpuPct} tone={toneOf(cpuPct)} />
-        <ListMetric label="内存" pct={memPct} tone={toneOf(memPct)} />
+        <ListMetric
+          label="CPU"
+          valueText={cpuPct === null ? '—' : formatServerPercent(cpuPct)}
+          pct={cpuPct}
+          tone={toneOf(cpuPct)}
+        />
+        <ListMetric
+          label="内存"
+          valueText={snapshot ? formatServerUsage(snapshot.mem_used, snapshot.mem_total) : '—'}
+          pct={memPct}
+          tone={toneOf(memPct)}
+          wide
+        />
         <ListMetric
           label="磁盘"
+          valueText={snapshot && topDisk ? formatServerUsage(topDisk.used, topDisk.total) : '—'}
           pct={topDiskPct}
           tone={toneOf(topDiskPct, 80, 90)}
           className="max-[1099px]:hidden"
+          wide
           title={diskTitle}
         />
       </div>

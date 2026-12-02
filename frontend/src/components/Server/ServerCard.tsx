@@ -2,7 +2,14 @@ import { observer } from 'mobx-react-lite';
 import type { KeyboardEvent, ReactNode } from 'react';
 import { Clock, Container, Cpu, Folder, HardDrive, MemoryStick, Network, Pause } from 'lucide-react';
 import { cn } from '@/lib/utils.ts';
-import { SERVER_STATUS, formatServerLastReport, formatServerRate, formatServerUptime } from '@/lib/serverFormat.ts';
+import {
+  SERVER_STATUS,
+  formatServerCapacity,
+  formatServerLastReport,
+  formatServerRate,
+  formatServerUptime,
+  formatServerUsage,
+} from '@/lib/serverFormat.ts';
 import { UsageMeter, diskPct, meterTone, type MeterTone } from '@/components/Server/UsageMeter.tsx';
 import type { ServerItemType } from '@/lib/types.ts';
 
@@ -16,14 +23,16 @@ type ServerMeterRowProps = {
   title?: string;
 };
 
-/** 指标行：图标 + 标签 + 「数值 | 细条」三列（原型 meterRowHtml / .srv-row；细条为共享 UsageMeter） */
+/** 指标行：图标 + 标签 + 「细条 | 数值」（原型 meterRowHtml / .srv-row；细条为共享 UsageMeter）。
+ *  顺序为「标签 → 进度条 → 数值」（R65 / D3）：细条紧贴标签、左右两端对齐，
+ *  数值固定 4.75rem 放最右侧，避免标签与数值之间出现大块空白。 */
 const ServerMeterRow = ({ icon, label, valueText, pct, tone, title }: ServerMeterRowProps) => (
   <div className="grid grid-cols-[1rem_2.5rem_minmax(0,1fr)] items-center gap-2" title={title}>
     <span className="text-muted-foreground flex [&_svg]:size-3.5">{icon}</span>
     <span className="text-muted-foreground text-xs">{label}</span>
     <span className="flex min-w-0 items-center gap-2.5">
-      <b className="min-w-10 text-right text-xs font-medium tabular-nums">{valueText}</b>
       <UsageMeter pct={pct} tone={tone} className="flex-1" />
+      <b className="w-[4.75rem] shrink-0 text-right text-xs font-medium whitespace-nowrap tabular-nums">{valueText}</b>
     </span>
   </div>
 );
@@ -120,12 +129,13 @@ export const ServerCard = observer(({ server, onOpen, onOpenInstall }: ServerCar
         <h4 className="truncate text-sm font-semibold">{server.name}</h4>
       </div>
 
-      {/* 系统信息行：发行版 · CPU 核数 · IP；未回传时 os_name 为空，整行不渲染，
-          避免只剩 padding 的空行（refinements §4.1） */}
+      {/* 系统信息行：发行版 · CPU 核数 · 内存总量 · IP（R65 / D3）；未回传时 os_name 为空，
+          整行不渲染，避免只剩 padding 的空行（refinements §4.1） */}
       {server.os_name ? (
         <div className="text-muted-foreground truncate px-4 pt-3 pb-1 text-xs">
           {server.os_name}
           {server.cpu_cores ? ` · ${server.cpu_cores} 核` : ''}
+          {snapshot && snapshot.mem_total > 0 ? ` · 内存 ${formatServerCapacity(snapshot.mem_total)}` : ''}
           {server.ip_address && server.ip_address !== '—' ? ` · ${server.ip_address}` : ''}
         </div>
       ) : null}
@@ -142,14 +152,15 @@ export const ServerCard = observer(({ server, onOpen, onOpenInstall }: ServerCar
           <ServerMeterRow
             icon={<MemoryStick />}
             label="内存"
-            valueText={`${Math.round(memPct)}%`}
+            valueText={formatServerUsage(snapshot.mem_used, snapshot.mem_total)}
             pct={memPct}
             tone={live ? meterTone(memPct) : 'mute'}
+            title={`内存占用 ${Math.round(memPct)}%`}
           />
           <ServerMeterRow
             icon={<HardDrive />}
             label="磁盘"
-            valueText={topDisk ? `${Math.round(diskPct(topDisk))}%` : '—'}
+            valueText={topDisk ? formatServerUsage(topDisk.used, topDisk.total) : '—'}
             pct={topDisk ? diskPct(topDisk) : 0}
             tone={live && topDisk ? meterTone(diskPct(topDisk), 80, 90) : 'mute'}
             title={diskTitle}

@@ -202,6 +202,66 @@ export const bytesPerSecondToMb = (bytesPerSecond: number): number => bytesPerSe
  */
 export const formatServerBytes = (bytes: number): string => formatScaledBytes(bytes, '');
 
+/** 容量换算结果：数值 + 单位（选中单位后按 ≥100 取整，其余最多 1 位小数） */
+type ScaledCapacity = { value: number; unit: (typeof BYTE_UNITS)[number] };
+
+/** 1024 进位选单位（容量口径：GB / TB 为主，小于 1GB 时自然落在 MB / KB） */
+const scaleCapacity = (bytes: number): ScaledCapacity => {
+  let value = bytes;
+  let unitIndex = 0;
+  while (value >= 1024 && unitIndex < BYTE_UNITS.length - 1) {
+    value /= 1024;
+    unitIndex += 1;
+  }
+  return { value, unit: BYTE_UNITS[unitIndex] };
+};
+
+/** 规格数值精度（R65 / D3）：≥100 取整，其余保留 1 位小数并去掉末尾 .0（8 而不是 8.0） */
+const formatCapacityValue = (value: number): string =>
+  value >= 100 ? `${Math.round(value)}` : `${Number(value.toFixed(1))}`;
+
+/**
+ * 容量规格文本（内存 / 磁盘总量展示用）：「8 GB」「23.4 GB」「1.5 TB」。
+ *
+ * 与 formatServerBytes 共用 1024 进制，区别在精度口径：规格展示要求 ≥100 取整、
+ * 其余去掉无意义的 .0（R65 例：5.8/8 GB），而速率类保留 1 位小数。
+ * 无数据 / 非正数返回「—」，避免展示成「0 B」误导为真实容量为空。
+ */
+export const formatServerCapacity = (bytes: number | null | undefined): string => {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) {
+    return '—';
+  }
+  const { value, unit } = scaleCapacity(bytes);
+  return `${formatCapacityValue(value)} ${unit}`;
+};
+
+/**
+ * 「已用 / 总量」紧凑写法（卡片 / 列表 / 详情共用，R65 / D3）：
+ * 同单位只写一次（`5.8/8 GB`、`17.8/23.4 TB`），跨单位各带单位（`512 MB/1.5 TB`）；
+ * 总量缺失 / 为 0 时返回「—」。task6 的详情页同样复用，禁止组件内另写一套换算。
+ */
+export const formatServerUsage = (used: number | null | undefined, total: number | null | undefined): string => {
+  if (total == null || !Number.isFinite(total) || total <= 0) {
+    return '—';
+  }
+  if (used == null || !Number.isFinite(used) || used < 0) {
+    return '—';
+  }
+
+  const totalScaled = scaleCapacity(total);
+  if (used <= 0) {
+    return `0/${formatCapacityValue(totalScaled.value)} ${totalScaled.unit}`;
+  }
+
+  const usedScaled = scaleCapacity(used);
+  if (usedScaled.unit === totalScaled.unit) {
+    return `${formatCapacityValue(usedScaled.value)}/${formatCapacityValue(totalScaled.value)} ${totalScaled.unit}`;
+  }
+  return `${formatCapacityValue(usedScaled.value)} ${usedScaled.unit}/${formatCapacityValue(
+    totalScaled.value
+  )} ${totalScaled.unit}`;
+};
+
 /**
  * 开机时长格式化（秒 → 「N 天 N 小时」/「N 小时 N 分」/「N 分钟」）。
  * 只取两个最有信息量的单位；不足 1 分钟展示「不到 1 分钟」。

@@ -86,7 +86,7 @@ export const ServerBasicInfoCard = ({ server, hubVersion, memTotal, diskTotal }:
           <span className="font-mono">{server.agent_version || '—'}</span>
         </InfoRow>
         <InfoRow label="连接方式">长连接（agent 外连，主动连接 Hub）</InfoRow>
-        <InfoRow label="采集周期">2 分钟（Hub 触发采集，agent 主动上报）</InfoRow>
+        <InfoRow label="采集周期">2 分钟（agent 主动上报）</InfoRow>
         <InfoRow label="创建时间">{formatAccountDate(server.created_at)}</InfoRow>
 
         {agentBehind ? (

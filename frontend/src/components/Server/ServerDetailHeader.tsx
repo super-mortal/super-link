@@ -60,6 +60,8 @@ export const ServerDetailHeader = ({
   const online = server.status === 'online';
   const paused = server.paused;
   const note = server.note.trim();
+  // 头部最多展示 50 字（R81），完整备注仍由 title 悬浮与编辑弹窗（上限 2000 字）承载
+  const noteExcerpt = note.length > 50 ? `${note.slice(0, 50)}…` : note;
 
   return (
     <div className="bg-card flex flex-wrap items-start justify-between gap-4 rounded-xl border p-5 max-[900px]:flex-col max-[900px]:items-stretch">
@@ -105,9 +107,9 @@ export const ServerDetailHeader = ({
         </div>
       </div>
 
-      {/* 右侧操作区 + 备注行（R71）：备注与按钮行同宽、左边缘对齐（w-0 min-w-full 不参与
-          列宽计算，列宽由按钮行决定），单行省略、title 悬浮全文；不显示标签与独立编辑按钮，
-          编辑统一走上方「编辑」弹窗。 */}
+      {/* 右侧操作区 + 备注行（R71 / R81）：备注与按钮行同宽、左边缘对齐（w-0 min-w-full 不参与
+          列宽计算，列宽由按钮行决定），与按钮行留出上间距，展示截断到 50 字、title 悬浮全文；
+          不显示标签与独立编辑按钮，编辑统一走上方「编辑」弹窗。 */}
       <div className="flex min-w-0 flex-col items-end gap-2 max-[900px]:w-full">
         <div className="flex flex-nowrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onEdit}>
@@ -133,8 +135,11 @@ export const ServerDetailHeader = ({
             <span className="hidden sm:inline">删除</span>
           </Button>
         </div>
-        <p className="text-muted-foreground w-0 min-w-full truncate text-left text-[13px]" title={note || undefined}>
-          {note || '暂无备注'}
+        <p
+          className="text-muted-foreground mt-1 w-0 min-w-full truncate text-left text-[13px]"
+          title={note || undefined}
+        >
+          {noteExcerpt || '暂无备注'}
         </p>
       </div>
     </div>

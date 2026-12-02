@@ -29,6 +29,15 @@ class BookmarkRestorer
 	public const MODE_MERGE = 'merge';
 	public const MODE_OVERWRITE = 'overwrite';
 
+	/**
+	 * 单次恢复的条数上限（refinements-v0.1.4-1 R92）
+	 *
+	 * 上限只是「防异常 / 恶意大文件」的护栏，远高于个人书签量级：超过时在 parse()
+	 * 阶段 400，不进入写库循环，避免逐条写库把请求拖到超时。
+	 */
+	public const MAX_TAGS = 5000;
+	public const MAX_ITEMS = 20000;
+
 	private PDO $pdo;
 
 	public function __construct(PDO $pdo)
@@ -90,6 +99,14 @@ class BookmarkRestorer
 		}
 		if (!isset($data['items']) || !is_array($data['items'])) {
 			throw new ValidationException('恢复失败：缺少 items 字段', 400);
+		}
+
+		// 条数上限（R92）：在逐条校验之前拦下超大文件，避免长循环 + 大内存占用
+		if (count($data['tags']) > self::MAX_TAGS) {
+			throw new ValidationException('恢复失败：标签数量超过上限 ' . self::MAX_TAGS, 400);
+		}
+		if (count($data['items']) > self::MAX_ITEMS) {
+			throw new ValidationException('恢复失败：书签数量超过上限 ' . self::MAX_ITEMS, 400);
 		}
 
 		// 逐条校验标签：id 用于条目 tag_ids 的旧 → 新映射，title 是唯一索引的一部分，
@@ -194,36 +211,29 @@ class BookmarkRestorer
 	/**
 	 * 预检：分类书签并给出逐条预览，不写库
 	 *
-	 * 分类口径：
-	 *   - overwrite：现有数据会被整体清空后重建，因此全部条目都算 new；
-	 *   - merge：数据库已有该 URL（归一后）→ same；同文件内重复出现的 URL
-	 *     在第一条之后也算 same；其余 → new。
+	 * 分类口径与执行阶段共用 classifyItems()：
+	 *   - overwrite：现有数据会被整体清空后重建，数据库已有 URL 不算重复，但同一备份
+	 *     文件内重复出现的 URL 第一条之后仍按 same（与执行时统一的内存集合判重一致）；
+	 *   - merge：数据库已有该 URL（归一后）或同文件内重复 → same，其余 → new。
 	 * skipped / failed 在书签恢复里没有具体来源（GitHub 拉取失败属 Skill 恢复），
 	 * 保留字段并置 0，以对齐 dev-spec §6.5 的响应契约。
 	 */
 	private function preview(array $payload, string $mode): array
 	{
-		$existing = $mode === self::MODE_MERGE ? $this->existingUrlSet() : [];
+		$statuses = $this->classifyItems($payload['items'], $mode);
 
 		$new = 0;
 		$same = 0;
 		$items = [];
 
-		foreach ($payload['items'] as $item) {
+		foreach ($payload['items'] as $index => $item) {
 			$url = (string)$item['url'];
-			$normalized = $this->normalizeUrl($url);
+			$status = $statuses[$index];
 
-			if ($mode === self::MODE_OVERWRITE) {
-				$status = 'new';
-				$new++;
-			} elseif (isset($existing[$normalized])) {
-				$status = 'same';
+			if ($status === 'same') {
 				$same++;
 			} else {
-				$status = 'new';
 				$new++;
-				// 文件内重复 URL：第一条算新增后，后续同类也应判为同名
-				$existing[$normalized] = true;
 			}
 
 			$items[] = ['name' => $url, 'status' => $status];
@@ -241,6 +251,35 @@ class BookmarkRestorer
 			'items' => $items,
 			'tags' => ['new' => 0, 'same' => 0],
 		];
+	}
+
+	/**
+	 * 统一判重：merge / overwrite 共用同一份内存集合，保证预检与执行同口径
+	 *
+	 * overwrite 执行前会清空 items，因此数据库已有 URL 不参与判重（此时集合为空），
+	 * 但同一备份文件内的重复 URL 必须去重——否则覆盖模式会把重复条目各插一条。
+	 * merge 额外把数据库已有 URL 作为初始集合。
+	 *
+	 * @return string[] 与 $items 同序的状态（new | same）
+	 */
+	private function classifyItems(array $items, string $mode): array
+	{
+		$seen = $mode === self::MODE_MERGE ? $this->existingUrlSet() : [];
+		$statuses = [];
+
+		foreach ($items as $index => $item) {
+			$normalized = $this->normalizeUrl((string)$item['url']);
+
+			if (isset($seen[$normalized])) {
+				$statuses[$index] = 'same';
+				continue;
+			}
+
+			$seen[$normalized] = true;
+			$statuses[$index] = 'new';
+		}
+
+		return $statuses;
 	}
 
 	/**
@@ -274,10 +313,14 @@ class BookmarkRestorer
 	{
 		$insertStmt = $this->pdo->prepare(
 			'INSERT INTO tags (title, description, color, parent, pinned, module, created_at, updated_at)
-			 VALUES (:title, :description, :color, :parent, :pinned, :module, :created_at, :updated_at)'
+			 VALUES (:title, :description, :color, :parent, :pinned, :module, :created_at, :updated_at)
+			 ON CONFLICT DO NOTHING'
 		);
+		// 判重必须与唯一索引 (module, title COLLATE NOCASE, parent) 同口径：
+		// 只按 BINARY 比较会让 "Tag" 与 "tag" 判定为两个标签，随后 INSERT 撞唯一索引，
+		// 整个恢复事务回滚（R92 高危项）。
 		$checkStmt = $this->pdo->prepare(
-			"SELECT id FROM tags WHERE module = 'bookmarks' AND title = :title AND parent = :parent"
+			"SELECT id FROM tags WHERE module = 'bookmarks' AND title = :title COLLATE NOCASE AND parent = :parent"
 		);
 
 		$map = [];
@@ -326,6 +369,10 @@ class BookmarkRestorer
 
 	/**
 	 * 确保标签存在：已存在则复用，否则插入，返回新 id
+	 *
+	 * INSERT 带 ON CONFLICT DO NOTHING：即使 SELECT 与 INSERT 之间出现并发写入
+	 * （或大小写归一后仍命中唯一索引），也不会抛异常整批回滚；rowCount=0 时
+	 * 按同一 NOCASE 口径重查拿已有 id（R92）。
 	 */
 	private function ensureTag(
 		PDOStatement $checkStmt,
@@ -335,10 +382,11 @@ class BookmarkRestorer
 		int &$created,
 		int &$reused
 	): int {
-		$checkStmt->execute([
+		$bindings = [
 			':title' => (string)$tag['title'],
 			':parent' => $parent,
-		]);
+		];
+		$checkStmt->execute($bindings);
 		$existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
 
 		if ($existing) {
@@ -348,27 +396,41 @@ class BookmarkRestorer
 
 		// module 显式写 'bookmarks'：不依赖列默认值，避免将来默认值变化把书签标签
 		// 落进别的模块；created_at / updated_at 保留备份原值，排序与时间线不乱
-		$insertStmt->execute([
-			':title' => (string)$tag['title'],
+		$insertStmt->execute($bindings + [
 			':description' => (string)($tag['description'] ?? ''),
 			':color' => (string)($tag['color'] ?? 'gray'),
-			':parent' => $parent,
 			':pinned' => !empty($tag['pinned']) ? 1 : 0,
 			':module' => 'bookmarks',
 			':created_at' => $tag['created_at'] ?? date('Y-m-d H:i:s'),
 			':updated_at' => $tag['updated_at'] ?? null,
 		]);
-		$created++;
 
-		return (int)$this->pdo->lastInsertId();
+		if ($insertStmt->rowCount() > 0) {
+			$created++;
+			return (int)$this->pdo->lastInsertId();
+		}
+
+		// 唯一索引冲突且被 DO NOTHING 忽略：重查同一 NOCASE 口径的已有行
+		$checkStmt->execute($bindings);
+		$existing = $checkStmt->fetch(PDO::FETCH_ASSOC);
+		if (!$existing) {
+			throw new DataWriteException('恢复失败：标签写入冲突后无法读取已有标签');
+		}
+
+		$reused++;
+		return (int)$existing['id'];
 	}
 
 	/**
 	 * 写入书签条目并建立标签关系
 	 *
-	 * merge：URL（归一后）已存在 → same 跳过；overwrite：此时表已清空，全部按新增写。
-	 * 单条写入失败只标记该条 failed 并继续，其余条目照常提交，保证「逐条结果」可用
-	 * （书签是本地写库，失败通常来自个别脏数据，不应让整批回滚）。
+	 * 判重与预览共用 classifyItems()：merge 跳过数据库已有的 URL，overwrite 只对
+	 * 同一备份文件内的重复 URL 去重，两种模式都不会重复入库（R92）。
+	 *
+	 * 单条写入失败只标记该条 failed 并继续，其余条目照常提交（书签是本地写库，
+	 * 失败通常来自个别脏数据，不应让整批回滚）。每条条目包在自己的 SAVEPOINT 里：
+	 * item 已插入但 items_tags 失败时回滚到该保存点，不留「有书签、没标签」的半成品
+	 * （R92），也不影响其他条目。
 	 *
 	 * @param array<int,int> $tagIdMap 旧标签 id → 新标签 id
 	 * @return array{new:int, same:int, skipped:int, failed:int, items:array<int,array>}
@@ -383,16 +445,16 @@ class BookmarkRestorer
 			'INSERT OR IGNORE INTO items_tags (item_id, tag_id) VALUES (:item_id, :tag_id)'
 		);
 
-		$existing = $mode === self::MODE_MERGE ? $this->existingUrlSet() : [];
+		$statuses = $this->classifyItems($items, $mode);
 
 		$counts = ['new' => 0, 'same' => 0, 'skipped' => 0, 'failed' => 0];
 		$results = [];
 
-		foreach ($items as $item) {
+		foreach ($items as $index => $item) {
 			$url = (string)$item['url'];
 			$normalized = $this->normalizeUrl($url);
 
-			if ($mode === self::MODE_MERGE && isset($existing[$normalized])) {
+			if ($statuses[$index] === 'same') {
 				$counts['same']++;
 				$results[] = [
 					'name' => $url,
@@ -402,6 +464,8 @@ class BookmarkRestorer
 				continue;
 			}
 
+			// 每条一个 SAVEPOINT：失败时只回退本条写入（含 items 行与其标签关系）
+			$this->pdo->exec('SAVEPOINT restore_item');
 			try {
 				$itemStmt->execute([
 					':title' => (string)$item['title'],
@@ -425,10 +489,12 @@ class BookmarkRestorer
 					]);
 				}
 
-				$existing[$normalized] = true;
+				$this->pdo->exec('RELEASE restore_item');
+
 				$counts['new']++;
 				$results[] = ['name' => $url, 'status' => 'new'];
 			} catch (Throwable $e) {
+				$this->rollbackItemSavepoint();
 				$counts['failed']++;
 				$results[] = [
 					'name' => $url,
@@ -445,6 +511,22 @@ class BookmarkRestorer
 			'failed' => $counts['failed'],
 			'items' => $results,
 		];
+	}
+
+	/**
+	 * 回滚单条书签的保存点
+	 *
+	 * 回滚本身失败时不能覆盖原始错误：外层事务仍会在 commit 前统一处理，
+	 * 这里只尽力恢复，异常不外抛。
+	 */
+	private function rollbackItemSavepoint(): void
+	{
+		try {
+			$this->pdo->exec('ROLLBACK TO restore_item');
+			$this->pdo->exec('RELEASE restore_item');
+		} catch (Throwable $e) {
+			// 保存点已失效（事务被 SQLite 自动回滚）时无需再处理
+		}
 	}
 
 	/**

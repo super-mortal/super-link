@@ -45,10 +45,17 @@ class BackupSkillsRestoreController implements ControllerInterface
 		}
 
 		$tmpName = $file['tmp_name'] ?? '';
+		// 大小上限：先按声明值与临时文件实际大小拦一次（避免把超大文件读进内存），
+		// 读取后再按内容长度兜底（R92）
+		BackupPayload::assertRestoreFileSize(max(
+			(int)($file['size'] ?? 0),
+			$tmpName !== '' ? (int)@filesize($tmpName) : 0
+		));
 		$content = $tmpName !== '' ? file_get_contents($tmpName) : false;
 		if ($content === false) {
 			throw new ValidationException('无法读取上传的文件', 400);
 		}
+		BackupPayload::assertRestoreFileSize(strlen($content));
 
 		$mode = (string)($input['mode'] ?? SkillBackupRestorer::MODE_MERGE);
 		// FILTER_VALIDATE_BOOLEAN 认 '1' / 'true' / 'on' / 'yes'，未传时按 false 处理
@@ -63,7 +70,11 @@ class BackupSkillsRestoreController implements ControllerInterface
 		$result = $restorer->restore($payload, $mode, $dryRun);
 
 		if ($dryRun) {
-			$message = "预检完成：待安装 {$result['summary']['new']} 个，同名 {$result['summary']['same']} 个，跳过 {$result['summary']['skipped']} 个";
+			// 预检分类与执行同口径：同名 GitHub 条目现在计入 updated（R92）
+			$message = "预检完成：待安装 {$result['summary']['new']} 个，将更新 {$result['summary']['updated']} 个，跳过 {$result['summary']['skipped']} 个";
+			if ($result['summary']['failed'] > 0) {
+				$message .= "，无法恢复 {$result['summary']['failed']} 个";
+			}
 		} else {
 			$message = "恢复完成：新装 {$result['summary']['new']} 个，更新 {$result['summary']['updated']} 个，跳过 {$result['summary']['skipped']} 个";
 			if ($result['summary']['failed'] > 0) {

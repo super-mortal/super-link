@@ -7,6 +7,7 @@ use Framework\ControllerInterface;
 use Framework\Exceptions\ValidationException;
 use Framework\Responses\ResponseInterface;
 use Framework\ServiceContainer;
+use Utils\BackupPayload;
 use Utils\BookmarkRestorer;
 use function Framework\success;
 
@@ -38,10 +39,18 @@ class ImportDataController implements ControllerInterface
 				throw new ValidationException('上传文件不是 JSON 格式', 400);
 			}
 
+			// 恢复文件大小上限（R92）：旧导入端点与 /api/backup/bookmarks/restore
+			// 共用同一份恢复逻辑，限制口径也保持一致
+			BackupPayload::assertRestoreFileSize(max(
+				(int)($uploaded_file['size'] ?? 0),
+				(int)@filesize((string)$uploaded_file['tmp_name'])
+			));
+
 			$file_content = file_get_contents($uploaded_file['tmp_name']);
 			if ($file_content === false) {
 				throw new ValidationException('无法读取上传的文件', 400);
 			}
+			BackupPayload::assertRestoreFileSize(strlen($file_content));
 
 			$restorer = new BookmarkRestorer(ServiceContainer::get(\PDO::class));
 

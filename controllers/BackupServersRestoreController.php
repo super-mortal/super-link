@@ -44,10 +44,17 @@ class BackupServersRestoreController implements ControllerInterface
 		}
 
 		$tmpName = $file['tmp_name'] ?? '';
+		// 大小上限：先按声明值与临时文件实际大小拦一次（避免把超大文件读进内存），
+		// 读取后再按内容长度兜底（R92）
+		BackupPayload::assertRestoreFileSize(max(
+			(int)($file['size'] ?? 0),
+			$tmpName !== '' ? (int)@filesize($tmpName) : 0
+		));
 		$content = $tmpName !== '' ? file_get_contents($tmpName) : false;
 		if ($content === false) {
 			throw new ValidationException('无法读取上传的文件', 400);
 		}
+		BackupPayload::assertRestoreFileSize(strlen($content));
 
 		$mode = (string)($input['mode'] ?? ServerBackupRestorer::MODE_MERGE);
 		// FILTER_VALIDATE_BOOLEAN 认 '1' / 'true' / 'on' / 'yes'，未传时按 false 处理
@@ -65,7 +72,8 @@ class BackupServersRestoreController implements ControllerInterface
 
 		$summary = $result['summary'];
 		if ($dryRun) {
-			$message = "预检完成：新增 {$summary['new']} 台，同名 {$summary['same']} 台，跳过 {$summary['skipped']} 台";
+			// 预检分类与执行同口径：覆盖模式的同名服务器计入 updated（R92）
+			$message = "预检完成：新增 {$summary['new']} 台，将更新 {$summary['updated']} 台，跳过 {$summary['skipped']} 台";
 			if ($result['removed'] > 0) {
 				$message .= "，将删除备份外 {$result['removed']} 台";
 			}

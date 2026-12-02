@@ -1816,15 +1816,19 @@ class Repository
 	 * Token 明文只在添加 / 重置响应里完整展示一次，任何路径都不落库、不写日志
 	 * （PRD D6 选项 b / §5.6）。系统信息列此时还是默认空值，等 agent 首次
 	 * 回传由 updateServerSystemInfo() 补齐。
+	 *
+	 * $allow_default_group：空分组时是否回落字典中 sort 最小的分组。备份恢复必须
+	 * 传 false——备份里「未分组」的服务器要按未分组建回，回落默认分组会改变用户
+	 * 数据语义（refinements-v0.1.4-1 R92）；新增接口沿用 true，缺省规则不变。
 	 */
-	public function createServer(array $data): int
+	public function createServer(array $data, bool $allow_default_group = true): int
 	{
 		$date = date('Y-m-d H:i:s');
 
 		// 分组缺省取字典中 sort 最小的分组（refinements-v0.1.2 §3.1）：不再硬编码
 		// 具体分组名，设置页改名 / 删除后缺省值自动跟随 server_groups。
 		$group_name = (string)($data['group_name'] ?? '');
-		if ('' === $group_name) {
+		if ($allow_default_group && '' === $group_name) {
 			$default_group = $this->getDefaultServerGroup();
 			$group_name = (string)($default_group['name'] ?? '');
 		}

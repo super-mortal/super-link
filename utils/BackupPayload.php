@@ -2,6 +2,8 @@
 
 namespace Utils;
 
+use Framework\Exceptions\ValidationException;
+
 /**
  * 备份文件格式工具（refinements.md §4 / dev-spec §6）。
  *
@@ -26,6 +28,27 @@ class BackupPayload
 	 * 以后做不兼容的结构变化时递增，恢复端按此拒绝未知高版本文件。
 	 */
 	public const VERSION = 1;
+
+	/**
+	 * 恢复上传文件大小上限（字节）：32MB（refinements-v0.1.4-1 R92）
+	 *
+	 * 与 Skill 上传同口径（SkillInstaller::MAX_UPLOAD_SIZE），三个模块共用：
+	 * 备份是 JSON 快照，超过该量级说明文件异常，读进内存解析只会拖垮请求。
+	 */
+	public const MAX_FILE_SIZE = 33554432;
+
+	/**
+	 * 校验恢复文件大小：超限抛 413，沿用项目既有中文 message 风格
+	 *
+	 * 控制器在读取文件内容前先按 $_FILES['size'] / 临时文件实际大小调一次，
+	 * 读取后再用内容长度调一次——声明大小可能被伪造，实际长度才是硬约束。
+	 */
+	public static function assertRestoreFileSize(int $bytes): void
+	{
+		if ($bytes > self::MAX_FILE_SIZE) {
+			throw new ValidationException('恢复失败：备份文件超过 32MB 上限', 413);
+		}
+	}
 
 	/**
 	 * 组装新备份文件信封：{ module, version, exported_at, ...$data }

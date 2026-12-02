@@ -40,6 +40,14 @@ class ServerBackupRestorer
 	public const MODE_OVERWRITE = 'overwrite';
 
 	/**
+	 * 单次恢复的服务器条数上限（refinements-v0.1.4-1 R92）
+	 *
+	 * 个人级部署远小于该值；上限只用于拦截异常 / 恶意大文件，超限在 parse() 阶段
+	 * 400，不进入写库循环。
+	 */
+	public const MAX_SERVERS = 1000;
+
+	/**
 	 * 恢复边界说明（随结果返回，与 SkillBackupRestorer::BOUNDARY_NOTE 同一用途）
 	 *
 	 * 固定文案放在后端：前端不必自己拼措辞，也不会与后端语义漂移。
@@ -102,6 +110,11 @@ class ServerBackupRestorer
 			throw new ValidationException('恢复失败：缺少 servers 字段', 400);
 		}
 
+		// 条数上限（R92）：先拦超大文件，再逐条解析，避免长循环与内存峰值
+		if (count($data['servers']) > self::MAX_SERVERS) {
+			throw new ValidationException('恢复失败：服务器数量超过上限 ' . self::MAX_SERVERS, 400);
+		}
+
 		$servers = [];
 		// 统一重排为顺序数组：备份文件理论上就是数组，历史文件若写成对象也能按序处理
 		foreach (array_values($data['servers']) as $index => $server) {
@@ -162,7 +175,8 @@ class ServerBackupRestorer
 	 * @param bool   $dry_run true 只返回分类与逐条预览，不产生任何副作用
 	 *
 	 * 返回：{ dry_run, mode, note, removed, summary, groups_created, items }
-	 * summary：{ new, updated, same, skipped, failed }（updated 预检恒为 0）；
+	 * summary：{ new, updated, same, skipped, failed }（分类与执行同口径：
+	 *   merge 的同名计入 same，overwrite 的同名计入 updated）；
 	 * removed：删除（或将删除）的备份外服务器数量，merge 恒为 0；
 	 * groups_created：字典外的分组名本次（或将）自动新建的数量，无新增时为 0。
 	 * 与账号库导入同名字段同口径（dev-spec §4.1），前端恢复结果态统一消费。
@@ -186,11 +200,16 @@ class ServerBackupRestorer
 	/**
 	 * 预检：按名称判断目标状态并给出逐条预览，不写库
 	 *
-	 * 分类口径：
+	 * 分类口径与执行阶段共用 classify()：
 	 *   - 名称不存在 → new（将按备份新建，沿用备份里的 Token 材料）；
 	 *   - 同名 + merge → same（跳过，不覆盖现有配置）；
-	 *   - 同名 + overwrite → same（执行阶段记为 updated）；
+	 *   - 同名 + overwrite → updated（执行阶段按备份更新）；
 	 *   - 文件内同名重复 → 第一条后按 skipped。
+	 * 预检不再把 overwrite 的同名条目标成 same，避免「预检 same、执行 updated」
+	 * 两套口径（R92）。
+	 *
+	 * 名称按 nameKey() 归一（trim / 压缩空白 / 忽略大小写）后比较：精确匹配会让
+	 * 「Web-01」与「 web-01 」被当成两台不同服务器，覆盖模式就会误删并清掉历史。
 	 *
 	 * groups_created 只统计「真正会写库的条目」用到的字典外分组名：合并模式为
 	 * 将新建的服务器，覆盖模式还包括将更新的同名服务器；被跳过 / 重复的条目
@@ -208,31 +227,32 @@ class ServerBackupRestorer
 
 		foreach ($servers as $server) {
 			$name = $server['name'];
+			$key = $this->nameKey($name);
 
-			if (isset($seen[$name])) {
+			if (isset($seen[$key])) {
 				$counts['skipped']++;
 				$items[] = ['name' => $name, 'status' => 'skipped', 'message' => '备份文件中同名条目重复，已忽略'];
 				continue;
 			}
-			$seen[$name] = true;
+			$seen[$key] = true;
 
-			if (!isset($existing[$name])) {
-				$counts['new']++;
+			$status = $this->classify($mode, isset($existing[$key]));
+			$counts[$status]++;
+
+			if ($status === 'new') {
 				$this->collectMissingGroup((string)$server['group_name'], $group_names, $new_groups);
 				$items[] = ['name' => $name, 'status' => 'new', 'message' => '将新建服务器（沿用备份中的 Token 凭据）'];
 				continue;
 			}
 
-			$counts['same']++;
-			// 覆盖模式同名服务器会按备份更新分组，字典外分组同样要新建
-			if (self::MODE_OVERWRITE === $mode) {
+			if ($status === 'updated') {
+				// 覆盖模式同名服务器会按备份更新分组，字典外分组同样要新建
 				$this->collectMissingGroup((string)$server['group_name'], $group_names, $new_groups);
+				$items[] = ['name' => $name, 'status' => 'updated', 'message' => '同名服务器，将按备份更新'];
+				continue;
 			}
-			$items[] = [
-				'name' => $name,
-				'status' => 'same',
-				'message' => self::MODE_OVERWRITE === $mode ? '同名服务器，将按备份更新' : '同名服务器，合并模式下跳过',
-			];
+
+			$items[] = ['name' => $name, 'status' => 'same', 'message' => '同名服务器，合并模式下跳过'];
 		}
 
 		$note = self::BOUNDARY_NOTE;
@@ -283,22 +303,25 @@ class ServerBackupRestorer
 		try {
 			foreach ($servers as $server) {
 				$name = $server['name'];
+				$key = $this->nameKey($name);
 
-				if (isset($seen[$name])) {
+				if (isset($seen[$key])) {
 					$counts['skipped']++;
 					$items[] = ['name' => $name, 'status' => 'skipped', 'message' => '备份文件中同名条目重复，已忽略'];
 					continue;
 				}
-				$seen[$name] = true;
+				$seen[$key] = true;
 
-				if (isset($existing[$name])) {
-					if (self::MODE_MERGE === $mode) {
-						$counts['same']++;
-						$items[] = ['name' => $name, 'status' => 'same', 'message' => '同名服务器，合并模式下跳过'];
-						continue;
-					}
+				$status = $this->classify($mode, isset($existing[$key]));
 
-					$id = (int)$existing[$name][0];
+				if ($status === 'same') {
+					$counts['same']++;
+					$items[] = ['name' => $name, 'status' => 'same', 'message' => '同名服务器，合并模式下跳过'];
+					continue;
+				}
+
+				if ($status === 'updated') {
+					$id = (int)$existing[$key][0];
 					// 先补建分组再更新：servers.group_name 是文本列，字典缺行时
 					// 侧栏分组计数会把该服务器算丢
 					if ($this->ensureServerGroup((string)$server['group_name'], $group_names)) {
@@ -319,6 +342,8 @@ class ServerBackupRestorer
 				if ($this->ensureServerGroup((string)$server['group_name'], $group_names)) {
 					$groups_created++;
 				}
+				// 恢复路径显式禁用默认分组回落：备份里未分组（空串）的服务器按未分组
+				// 建回，不能变成字典中 sort 最小的分组（R92）
 				$id = $this->repository->createServer([
 					'name' => $name,
 					'note' => $server['note'],
@@ -326,7 +351,7 @@ class ServerBackupRestorer
 					'paused' => $server['paused'],
 					'token_hash' => $server['token_hash'],
 					'token_salt' => $server['token_salt'],
-				]);
+				], false);
 				if ($id <= 0) {
 					throw new DataWriteException('恢复失败：创建服务器时出错');
 				}
@@ -338,8 +363,8 @@ class ServerBackupRestorer
 			// 覆盖模式：删除备份之外的服务器（含同名多出的重复行）。同名行只保留
 			// 第一行（已按备份更新），其余重复行按「备份外」清理
 			if (self::MODE_OVERWRITE === $mode) {
-				foreach ($existing as $existing_name => $ids) {
-					$extra_ids = isset($seen[$existing_name]) ? array_slice($ids, 1) : $ids;
+				foreach ($existing as $existing_key => $ids) {
+					$extra_ids = isset($seen[$existing_key]) ? array_slice($ids, 1) : $ids;
 					foreach ($extra_ids as $extra_id) {
 						if (!$this->repository->deleteServer((int)$extra_id)) {
 							throw new DataWriteException('恢复失败：清理备份外的服务器时出错');
@@ -378,22 +403,53 @@ class ServerBackupRestorer
 	}
 
 	/**
-	 * 现有服务器：名称 => id 列表
+	 * 现有服务器：归一后的名称 => id 列表
 	 *
 	 * 复用 getServers() 而不是新增专用方法：它返回 id / name 等全部所需列，且
 	 * 走 SERVER_PUBLIC_COLUMNS 天然不含 token_hash / token_salt，预检阶段读它
 	 * 不会把凭据带进内存。servers.name 没有唯一索引（新增端点不查重），同名多行时
 	 * 保留全部 id：合并模式视为同名跳过，覆盖模式只更新第一行、其余按备份外清理。
 	 *
-	 * @return array<int|string, int[]>
+	 * 键经过 nameKey() 归一（R92）：名称大小写 / 首尾与内部多余空格差异不再被当作
+	 * 两台不同服务器，否则覆盖模式会误删已有行并清空其历史数据。
+	 *
+	 * @return array<string, int[]>
 	 */
 	private function existingServersByName(): array
 	{
 		$map = [];
 		foreach ($this->repository->getServers() as $row) {
-			$map[(string)$row['name']][] = (int)$row['id'];
+			$map[$this->nameKey((string)$row['name'])][] = (int)$row['id'];
 		}
 		return $map;
+	}
+
+	/**
+	 * 服务器名称归一：trim + 连续空白压成一个 + ASCII 大小写不敏感
+	 *
+	 * 与 SQLite 中 servers.name 的存储值（原样保留用户输入）无关，只用于恢复时的
+	 * 同名匹配与去重；展示与写库仍使用备份里的原始名称。
+	 */
+	private function nameKey(string $name): string
+	{
+		$name = trim($name);
+		$name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+
+		return strtolower($name);
+	}
+
+	/**
+	 * 恢复分类：预检与执行共用同一判定，避免 same / updated 两套口径（R92）
+	 *
+	 * @return string new | same | updated
+	 */
+	private function classify(string $mode, bool $exists): string
+	{
+		if (!$exists) {
+			return 'new';
+		}
+
+		return self::MODE_OVERWRITE === $mode ? 'updated' : 'same';
 	}
 
 	/**
@@ -416,8 +472,8 @@ class ServerBackupRestorer
 	/**
 	 * 预检用：记录某个备份分组名是否需要新建（只记账，不写库）
 	 *
-	 * 空分组名表示备份里没有指定分组，写库时由 createServer() 回落字典默认值，
-	 * 不需要建组；已在字典或已计入 $new_groups 的名称不重复计数。
+	 * 空分组名表示备份里没有指定分组，恢复时按「未分组」写空串（不建组、不回落
+	 * 默认分组，R92）；已在字典或已计入 $new_groups 的名称不重复计数。
 	 */
 	private function collectMissingGroup(string $group_name, array $group_names, array &$new_groups): void
 	{
@@ -450,17 +506,20 @@ class ServerBackupRestorer
 	/**
 	 * 统计覆盖模式将清理的服务器数量（预检用，不删除）
 	 *
-	 * @param array<int|string, int[]> $existing     existingServersByName() 的返回值
-	 * @param string[]                 $backup_names 备份文件中出现过的服务器名称
+	 * 名称键与 execute() 一致（existingServersByName 的归一结果 / 备份名称的
+	 * nameKey()），否则预检的 removed 会与实际删除数不一致。
+	 *
+	 * @param array<string, int[]> $existing     existingServersByName() 的返回值
+	 * @param string[]             $backup_keys  备份文件中出现过的服务器名称（已归一）
 	 */
-	private function countServersToRemove(array $existing, array $backup_names): int
+	private function countServersToRemove(array $existing, array $backup_keys): int
 	{
-		$kept = array_fill_keys($backup_names, true);
+		$kept = array_fill_keys($backup_keys, true);
 		$removed = 0;
 
-		foreach ($existing as $name => $ids) {
+		foreach ($existing as $key => $ids) {
 			// 备份里有的名称只保留第一行，多出的重复行同样视为备份外
-			$removed += isset($kept[$name]) ? max(0, count($ids) - 1) : count($ids);
+			$removed += isset($kept[$key]) ? max(0, count($ids) - 1) : count($ids);
 		}
 
 		return $removed;

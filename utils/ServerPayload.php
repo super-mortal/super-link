@@ -114,8 +114,9 @@ class ServerPayload
 	 *
 	 * $group_names 为 server_groups 字典里的分组名称列表（来自
 	 * Repository::getServerGroups()）：传字典外的分组名一律 400，不静默回落。
-	 * 未传分组时 group_name 留空串，由 Repository::createServer() 取 sort 最小的
-	 * 分组补齐——新增接口与备份恢复共用同一套缺省规则，不再硬编码具体分组名。
+	 * 未传分组时 group_name 留空串：新增接口由 Repository::createServer() 取
+	 * sort 最小的分组补齐；备份恢复（ServerBackupRestorer）显式禁用该回落，
+	 * 按未分组（空串）原样建回（refinements-v0.1.4-1 R92）。
 	 *
 	 * 传空数组表示不做字典校验，仅允许服务器备份恢复使用：§3.4 要求恢复时遇到
 	 * 字典外的分组名自动建组，校验交给恢复器在写库前完成，不能在解析阶段就 400。

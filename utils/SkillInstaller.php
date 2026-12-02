@@ -46,7 +46,10 @@ class SkillInstaller
 	{
 		$this->reportStage($on_stage, self::STAGE_CONNECT);
 
-		[$clone_url, $name] = $this->normalizeGithubUrl($url);
+		$source = $this->describeGithubSource($url);
+		$clone_url = $source['clone_url'];
+		$name = $source['name'];
+		$subpath = $source['subpath'];
 
 		if ($this->repository->getSkillByName($name)) {
 			throw new ValidationException('[SL-SKL-0001] 同名 Skill 已存在，请先删除后再安装');
@@ -63,7 +66,7 @@ class SkillInstaller
 			$this->reportStage($on_stage, self::STAGE_CLONE);
 			$this->git_helper->cloneDepth1($clone_url, $dest);
 			$this->reportStage($on_stage, self::STAGE_VERIFY);
-			$skill_file = $this->locateSkillFile($dest, $name);
+			$skill_file = $this->locateSkillFile($dest, $name, $subpath);
 			$frontmatter = SkillFrontmatter::parse((string)file_get_contents($skill_file));
 
 			// The directory name wins; a mismatching frontmatter name is informational only.
@@ -82,7 +85,7 @@ class SkillInstaller
 				'name' => $name,
 				'description' => (string)($frontmatter['description'] ?? ''),
 				'source_type' => self::SOURCE_TYPE_GITHUB,
-				'source_url' => $clone_url,
+				'source_url' => $source['source_url'],
 				'fingerprint' => $fingerprint,
 			]);
 		} catch (ValidationException | DataWriteException $e) {
@@ -146,7 +149,9 @@ class SkillInstaller
 			$this->git_helper->resetToFetched($dest);
 
 			// 更新后 SKILL.md 的位置可能变化（仓库改布局），重新定位而不是复用安装时的路径。
-			$skill_file = $this->locateSkillFile($dest, $name);
+			// 子目录来源按 skills.source_url 里保留的 subpath 优先定位，避免 monorepo
+			// 里误取到另一个 SKILL.md。
+			$skill_file = $this->locateSkillFile($dest, $name, $this->sourceSubpath((string)($row['source_url'] ?? '')));
 			$frontmatter = SkillFrontmatter::parse((string)file_get_contents($skill_file));
 		} catch (Throwable $e) {
 			throw new DataWriteException(sprintf(
@@ -328,13 +333,35 @@ class SkillInstaller
 	 */
 	public function normalizeGithubUrl(string $url): array
 	{
+		$source = $this->describeGithubSource($url);
+
+		return [$source['clone_url'], $source['name']];
+	}
+
+	/**
+	 * 解析 GitHub 来源的完整信息：clone 地址 / Skill 名称 / 分支 / 子目录 / 规范化来源地址
+	 *
+	 * 子目录链接（`/tree/<branch>/<sub-path>`）的 branch 与 subpath 必须单独保留：
+	 * 只存仓库地址会让备份恢复时按 last segment 推导名称，子目录 Skill 会被恢复成
+	 * 仓库名（refinements-v0.1.4-1 R92）。source_url 仍是原始 GitHub 地址（不含代理），
+	 * 供 skills.source_url 持久化与备份导出使用。
+	 *
+	 * @return array{clone_url: string, name: string, branch: string, subpath: string, source_url: string}
+	 */
+	public function describeGithubSource(string $url): array
+	{
 		$url = trim($url);
 
 		if (preg_match('#^([A-Za-z0-9][A-Za-z0-9._-]*)/([A-Za-z0-9][A-Za-z0-9._-]*)$#', $url, $matches) === 1) {
 			$repo = $this->stripGitSuffix($matches[2]);
+			$clone_url = sprintf('https://github.com/%s/%s', $matches[1], $repo);
+
 			return [
-				sprintf('https://github.com/%s/%s', $matches[1], $repo),
-				$this->sanitizeName($repo),
+				'clone_url' => $clone_url,
+				'name' => $this->sanitizeName($repo),
+				'branch' => '',
+				'subpath' => '',
+				'source_url' => $clone_url,
 			];
 		}
 
@@ -362,12 +389,46 @@ class SkillInstaller
 
 		$owner = $segments[0];
 		$repo = $this->stripGitSuffix($segments[1]);
-		// Sub-directory links (`/tree/<branch>/<sub-path>`) use the last segment as the name.
-		$name = count($segments) > 2 ? $segments[count($segments) - 1] : $repo;
+		$clone_url = sprintf('https://github.com/%s/%s', $owner, $repo);
+
+		$branch = '';
+		$subpath = '';
+
+		// 子目录链接（/tree/<branch>/<sub-path>）：branch 与 subpath 分别保留，
+		// 名称取 subpath 的 last segment；没有 subpath 时仍用仓库名
+		if (isset($segments[2], $segments[3]) && $segments[2] === 'tree') {
+			$branch = $segments[3];
+			if ($branch === '.' || $branch === '..') {
+				throw new ValidationException('[SL-SEC-0003] 来源路径不合法');
+			}
+
+			$path_segments = array_slice($segments, 4);
+			foreach ($path_segments as $segment) {
+				if ($segment === '.' || $segment === '..') {
+					throw new ValidationException('[SL-SEC-0003] 来源路径不合法');
+				}
+			}
+			$subpath = implode('/', $path_segments);
+		}
+
+		if ($subpath !== '') {
+			$slash = strrpos($subpath, '/');
+			$name = $slash === false ? $subpath : substr($subpath, $slash + 1);
+		} else {
+			$name = $repo;
+		}
+
+		$source_url = $clone_url;
+		if ($branch !== '') {
+			$source_url .= '/tree/' . $branch . ($subpath !== '' ? '/' . $subpath : '');
+		}
 
 		return [
-			sprintf('https://github.com/%s/%s', $owner, $repo),
-			$this->sanitizeName($name),
+			'clone_url' => $clone_url,
+			'name' => $this->sanitizeName($name),
+			'branch' => $branch,
+			'subpath' => $subpath,
+			'source_url' => $source_url,
 		];
 	}
 
@@ -398,14 +459,40 @@ class SkillInstaller
 	}
 
 	/**
-	 * Locate SKILL.md: repository root -> ./skills/<name>/ -> any first level sub-directory.
+	 * 从已保存的 source_url 中取子目录，解析失败按无子目录处理
+	 *
+	 * 历史数据（安装时只存仓库地址）会返回空串；链接合法性在安装时已校验，
+	 * 更新流程不应因历史脏数据而整条失败，因此这里只兜底不抛错。
 	 */
-	private function locateSkillFile(string $dest, string $name): string
+	private function sourceSubpath(string $source_url): string
 	{
-		$candidates = [
-			$dest . '/' . self::SKILL_FILE_NAME,
-			$dest . '/skills/' . $name . '/' . self::SKILL_FILE_NAME,
-		];
+		if ($source_url === '') {
+			return '';
+		}
+
+		try {
+			return $this->describeGithubSource($source_url)['subpath'];
+		} catch (Throwable $e) {
+			return '';
+		}
+	}
+
+	/**
+	 * Locate SKILL.md: sub-directory link -> repository root -> ./skills/<name>/ -> any first level sub-directory.
+	 *
+	 * $subpath 来自 `/tree/<branch>/<sub-path>` 链接（安装与更新共用）：monorepo 里
+	 * 同时存在多个 SKILL.md 时必须先看备份声明的子目录，否则会装成另一个 Skill。
+	 * realpath 前缀校验保证 subpath 即使带 `..` 也逃不出安装目录。
+	 */
+	private function locateSkillFile(string $dest, string $name, string $subpath = ''): string
+	{
+		$candidates = [];
+		if ($subpath !== '') {
+			$candidates[] = $dest . '/' . $subpath . '/' . self::SKILL_FILE_NAME;
+		}
+
+		$candidates[] = $dest . '/' . self::SKILL_FILE_NAME;
+		$candidates[] = $dest . '/skills/' . $name . '/' . self::SKILL_FILE_NAME;
 
 		// Uploads may keep the real directory name inside `skills/`, so the name guess cannot be trusted.
 		foreach (glob($dest . '/skills/*/' . self::SKILL_FILE_NAME) ?: [] as $candidate) {

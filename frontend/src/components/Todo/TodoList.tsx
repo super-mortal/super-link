@@ -229,7 +229,7 @@ export const TodoList = observer(() => {
       ) : (
         <div className="no-scrollbar h-full min-h-0 flex-1 overflow-x-clip overflow-y-auto">
           {/* 内容区最大宽度约 56rem 居中（PRD §5.9）；移动端收紧 padding 与间距 */}
-          <div className="mx-auto flex w-full max-w-4xl flex-col gap-1.5 px-3 py-3 sm:gap-2 sm:px-4 sm:py-4">
+          <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 px-3 pt-3 pb-3 sm:gap-3 sm:px-4 sm:pt-4 sm:pb-4">
             {initialLoaded ? (
               content
             ) : (

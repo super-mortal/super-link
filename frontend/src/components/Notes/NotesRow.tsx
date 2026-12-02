@@ -1,6 +1,5 @@
 import { NotesActions } from '@/components/Notes/NotesActions.tsx';
 import { NotesClickable } from '@/components/Notes/NotesClickable.tsx';
-import { formatTodoTime } from '@/lib/todoFormat.ts';
 import { getNotePreview, getNoteTitle } from '@/lib/noteFormat.ts';
 import type { NoteType } from '@/lib/types.ts';
 
@@ -15,8 +14,8 @@ type NotesRowProps = {
 /**
  * 记事列表行（列表布局，refinements-v0.1.3 R8，参照原型 note-row）。
  *
- * 单行摘要：标题 + 时间 + 内容首条非空行（不换行、省略溢出），操作组常驻右侧
- * （复制常驻、编辑 / 删除悬浮显隐，与卡片同源 NotesActions）。
+ * 单行摘要：标题 + 内容首条非空行（不换行、省略溢出），操作组常驻右侧
+ * （复制常驻、编辑 / 删除悬浮显隐，与卡片同源 NotesActions）；不展示时间（R85）。
  * 点击整行或键盘 Enter / 空格经 NotesClickable 打开大号查看弹窗。
  */
 export const NotesRow = ({ note, onOpen, onCopy, onEdit, onDelete }: NotesRowProps) => (
@@ -29,9 +28,6 @@ export const NotesRow = ({ note, onOpen, onCopy, onEdit, onDelete }: NotesRowPro
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="min-w-0 truncate text-sm font-medium" title={getNoteTitle(note)}>
           {getNoteTitle(note)}
-        </span>
-        <span className="text-muted-foreground shrink-0 text-[11px] whitespace-nowrap tabular-nums sm:text-xs">
-          {formatTodoTime(note.created_at)}
         </span>
       </div>
       <p className="text-muted-foreground truncate font-mono text-xs">{getNotePreview(note.content)}</p>

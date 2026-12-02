@@ -427,7 +427,8 @@ const Table = observer(() => {
         </Button>
       </header>
 
-      <div ref={setScrollContainerNode} className="no-scrollbar h-full overflow-x-clip overflow-y-scroll">
+      {/* 内容与顶部工具栏留出容器级间距（R84），移动端略小 */}
+      <div ref={setScrollContainerNode} className="no-scrollbar h-full overflow-x-clip overflow-y-scroll pt-3 sm:pt-4">
         {filteredRowCount > 0 ? (
           <div className={`flex h-full flex-col justify-between gap-5 module-list--${layout}`}>
             {layouts[layout]}

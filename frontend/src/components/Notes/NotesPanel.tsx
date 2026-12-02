@@ -112,7 +112,7 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
   );
 
   const renderCards = (items: NoteType[]) => (
-    <div className="grid grid-cols-1 gap-2 sm:gap-3 @2xl/main:grid-cols-2 @5xl/main:grid-cols-3">
+    <div className="grid grid-cols-1 gap-2 sm:gap-3 @2xl/main:grid-cols-2">
       {items.map((note) => (
         <NotesCard
           key={note.id}
@@ -155,7 +155,7 @@ export const NotesPanel = observer(({ layout }: NotesPanelProps) => {
   return (
     <div className="no-scrollbar h-full min-h-0 flex-1 overflow-x-clip overflow-y-auto">
       {/* 与待办同宽度（约 56rem）居中，移动端收紧 padding */}
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-1.5 px-3 py-3 sm:gap-2 sm:px-4 sm:py-4">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-2 px-3 pt-3 pb-3 sm:gap-3 sm:px-4 sm:pt-4 sm:pb-4">
         {/* 搜索态隐藏快速记录，避免与筛选结果混在一起（与待办一致） */}
         {keyword ? null : <NotesQuickAdd />}
         {content}

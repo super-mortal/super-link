@@ -19,14 +19,30 @@ type DeleteDialogProps = {
   noun?: string;
   /** 覆盖默认描述文案：账号删除需要额外说明会同时清除密码、2FA 与授权记录（PRD §10.3） */
   description?: string;
-  /** 触发按钮 / 菜单项 */
-  children: React.ReactNode;
+  /**
+   * 受控模式（R83）：传入 open 时由调用方持有打开状态，不再渲染 AlertDialogTrigger。
+   * 批量条用它绕开固定悬浮条里非受控触发链被卸载导致的「点了不弹」，点击删除必定打开弹窗。
+   */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** 触发按钮 / 菜单项；受控模式下可省略 */
+  children?: React.ReactNode;
 };
 
-export const DeleteDialog = ({ onConfirm, itemsCount, noun = '项目', description, children }: DeleteDialogProps) => {
+export const DeleteDialog = ({
+  onConfirm,
+  itemsCount,
+  noun = '项目',
+  description,
+  open,
+  onOpenChange,
+  children,
+}: DeleteDialogProps) => {
+  const isControlled = open !== undefined;
+
   return (
-    <AlertDialog>
-      <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      {!isControlled && <AlertDialogTrigger asChild>{children}</AlertDialogTrigger>}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>删除{itemsCount === 1 ? noun : `${itemsCount} 个${noun}`}？</AlertDialogTitle>

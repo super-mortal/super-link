@@ -53,6 +53,11 @@ export const BulkActionControls = observer((props: BulkActionControlsProps) => {
 
   const [deleteInProgress, setDeleteInProgress] = React.useState(false);
   const [fetchInProgress, setFetchInProgress] = React.useState(false);
+  /**
+   * 批量删除二次确认的受控开关（R83）：不再依赖 AlertDialogTrigger 的点击链路，
+   * 避免固定悬浮条在行选择 / 列表刷新重渲染时把非受控 open 状态一起丢掉。
+   */
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = React.useState(false);
   /** pill 的水平中心（视口坐标 px）。直接实测内容区，不假设侧栏宽度 */
   const [centerX, setCenterX] = React.useState<number | null>(null);
 
@@ -277,24 +282,28 @@ export const BulkActionControls = observer((props: BulkActionControlsProps) => {
         <span className="hidden md:inline">刷新</span>
       </Button>
 
+      <Button
+        variant="ghost"
+        size="sm"
+        className="text-primary-foreground hover:bg-primary-foreground/16 hover:text-primary-foreground gap-1.5"
+        aria-label={`删除所选 ${moduleConfig.noun}`}
+        title="删除所选"
+        disabled={deleteInProgress}
+        onClick={() => setDeleteConfirmOpen(true)}
+      >
+        {deleteInProgress ? <Spinner /> : <Trash />}
+        <span className="hidden md:inline">删除</span>
+      </Button>
+
+      {/* 受控确认：点「删除」先开弹窗，确认后才执行 deleteSelected；取消不改变选中 */}
       <DeleteDialog
+        open={deleteConfirmOpen}
+        onOpenChange={setDeleteConfirmOpen}
         onConfirm={deleteSelected}
         itemsCount={selectedRowsCount}
         noun={moduleConfig.noun}
-        description={isAccountModule ? ACCOUNT_DELETE_HINT : undefined}
-      >
-        <Button
-          variant="ghost"
-          size="sm"
-          className="text-primary-foreground hover:bg-primary-foreground/16 hover:text-primary-foreground gap-1.5"
-          aria-label={`删除所选 ${moduleConfig.noun}`}
-          title="删除所选"
-          disabled={deleteInProgress}
-        >
-          {deleteInProgress ? <Spinner /> : <Trash />}
-          <span className="hidden md:inline">删除</span>
-        </Button>
-      </DeleteDialog>
+        description={isAccountModule ? ACCOUNT_DELETE_HINT : '此操作无法撤销。'}
+      />
 
       <Button
         variant="ghost"

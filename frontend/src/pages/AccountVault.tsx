@@ -24,9 +24,9 @@ export const AccountVault = observer(() => {
   }
 
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col">
       <VaultToolbar />
       <VaultLockScreen />
-    </>
+    </div>
   );
 });

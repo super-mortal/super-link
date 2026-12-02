@@ -129,7 +129,9 @@ export const Dashboard = observer(({ children }: { children?: React.ReactNode })
               </ResizablePanel>
             )}
             <ResizablePanel>
-              <main className="no-scrollbar @container/main h-full">{children ?? <Outlet />}</main>
+              {/* 内容区高度固定为面板高度，滚动由各页面自己的滚动容器负责（R75）：
+                  这里显式隐藏溢出，避免子页面用 min-h-screen 撑出外层整页滚动 */}
+              <main className="no-scrollbar @container/main h-full overflow-hidden">{children ?? <Outlet />}</main>
             </ResizablePanel>
           </ResizablePanelGroup>
         </SidebarProvider>

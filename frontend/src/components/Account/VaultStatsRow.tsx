@@ -22,7 +22,7 @@ const STAT_ITEMS = [
 export const VaultStatsRow = ({ stats }: { stats: VaultStatsType }) => (
   <dl className="grid grid-cols-3 gap-2">
     {STAT_ITEMS.map(({ key, label, icon: Icon }) => (
-      <div key={key} className="bg-muted/60 flex flex-col items-center gap-1 rounded-lg px-2 py-3">
+      <div key={key} className="bg-muted/60 flex flex-col items-center gap-1 rounded-lg px-2 py-2.5">
         <Icon className="text-muted-foreground h-4 w-4" aria-hidden="true" />
         <dd className="text-lg leading-none font-semibold tabular-nums">{stats[key]}</dd>
         <dt className="text-muted-foreground text-xs">{label}</dt>

@@ -39,7 +39,7 @@ export const VaultToolbar = observer(({ listControls, onAdd }: VaultToolbarProps
   };
 
   return (
-    <header className="bg-background sticky top-0 z-50 flex h-14 w-full items-center gap-1.5 border-b px-4">
+    <header className="bg-background sticky top-0 z-50 flex h-14 w-full shrink-0 items-center gap-1.5 border-b px-4">
       <SidebarToggler />
 
       {locked ? (

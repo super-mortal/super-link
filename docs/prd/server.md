@@ -47,7 +47,7 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 ## 3. 术语
 
 - **Hub**：即 super-link 后端（不另起名），负责接收回传、存储历史、提供查询与展示。
-- **Agent（link-agent）**：被监控机器上运行的常驻守护进程（Go 静态二进制，systemd 托管），二进制名 `link-agent`、服务单元 `link-agent.service`、配置 `/etc/link-agent/config`；主动外连 Hub 并保持长连接，按 Hub 下发的指令采集本机指标并回传。
+- **Agent（link-agent）**：被监控机器上运行的常驻守护进程（Go 静态二进制；宿主机由 systemd 托管，没有 systemd 的容器内以 `setsid` 后台进程 + PID 文件常驻），二进制名 `link-agent`、服务单元 `link-agent.service`、配置 `/etc/link-agent/config`；主动外连 Hub 并保持长连接，按 Hub 下发的指令采集本机指标并回传。
 - **连接（长连接）**：agent 启动后主动向 Hub 发起并保持的连接；Hub 经该连接下发采集指令，agent 经该连接（或一次回传请求）返回快照。连接由 agent 侧重连维持。
 - **快照（Snapshot）**：一次采集代表的机器当时状态（CPU / 内存 / 磁盘 / 网络 / 负载 / 开机时长 / Docker 容器列表）。
 - **Agent Token**：每台服务器独有的认证凭据，添加时生成、仅在添加 / 重置弹窗内完整展示一次，服务端只存哈希；重装 agent 需重置 Token（弹窗给出含新 Token 的完整安装命令，见 §5.1）。
@@ -60,7 +60,7 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 | # | 决策 | 说明 |
 | --- | --- | --- |
 | D1 | 完整自研监控体系 | Hub + Agent 上报架构；参考 beszel 的信息架构与体验，不对接 beszel |
-| D2 | Agent 为 Go 静态二进制 daemon | 常驻守护进程（beszel 同构），linux/amd64 + arm64 双架构，约 15MB、常驻内存约 10MB；静态编译零依赖，systemd 托管；agent 主动外连 Hub，NAT 后无需公网 IP |
+| D2 | Agent 为 Go 静态二进制 daemon | 常驻守护进程（beszel 同构），linux/amd64 + arm64 双架构，约 15MB、常驻内存约 10MB；静态编译零依赖，宿主机由 systemd 托管、无 systemd 的容器内以 `setsid` 后台进程 + PID 文件常驻；agent 主动外连 Hub，NAT 后无需公网 IP |
 | D3 | 首版指标 = 基础系统指标 + Docker | 基础：CPU、内存、Swap、磁盘（各挂载点）、网络吞吐、系统负载、开机时长；Docker：容器名称 / CPU / 内存 / 网络 |
 | D4 | 采集周期 5 分钟，历史明细保留 30 天 | Hub 每 5 分钟经长连接下发一次采集指令；超 30 天的明细数据直接清理，不做聚合保留 |
 | D5 | 前端为独立路由 + 详情页 | 侧栏独立入口，自建列表外壳与单机详情页，不走 ModuleList 通用三布局（图表需要更大展示空间） |
@@ -87,8 +87,8 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 
 ### 5.2 Agent 与连接协议
 
-- **Agent 形态**：Go 编写的单二进制守护进程（命名 `link-agent`），静态编译、零依赖；被监控机以 systemd 托管（`link-agent.service`），开机自启、崩溃自动重启（决策 D2）。
-- **安装**：一行命令自动识别架构（`uname -m` → amd64/arm64）下载对应二进制（`link-agent-linux-amd64` / `link-agent-linux-arm64`）、写入配置（`/etc/link-agent/config`：`HUB_URL` 与 `AGENT_TOKEN`）、安装 systemd unit 并启动。安装命令由 Hub 生成，一键复制。
+- **Agent 形态**：Go 编写的单二进制守护进程（命名 `link-agent`），静态编译、零依赖。宿主机以 systemd 托管（`link-agent.service`），开机自启、崩溃自动重启（决策 D2）；没有 systemd 的容器内以 `setsid` 后台进程 + PID 文件（`/run/link-agent.pid`）常驻，日志写 `/var/log/link-agent.log`（不自动轮转，需 `logrotate` 或定时截断）。
+- **安装**：一行命令自动识别架构（`uname -m` → amd64/arm64）下载对应二进制（`link-agent-linux-amd64` / `link-agent-linux-arm64`）、写入配置（`/etc/link-agent/config`：`HUB_URL` 与 `AGENT_TOKEN`，权限 600），再按托管方式启动：systemd 环境写 unit 并 `enable --now` / `restart`；容器环境停旧进程后 `setsid` 后台启动、写 PID、`kill -0` 验证存活。覆盖安装先下载到临时文件、校验通过后原子 `mv` 替换；重复执行即重装。安装命令由 Hub 生成，一键复制。容器重启后不会自动拉起，需要重新执行安装命令（不做 entrypoint / cron）。
 - **二进制分发**：agent 产物随主版本发布——同一个 `vX.Y.Z` tag 下 CI 同时产出 Docker 镜像与 `link-agent-linux-amd64` / `link-agent-linux-arm64`，挂同一 GitHub Release（决策 D12）；不做独立版本线，也就不存在「哪个 agent 配哪个 Hub」的兼容矩阵。安装脚本（`install-agent.sh`）由 Hub 提供：Apache 已有 `/content/* → api/index.php` 的 rewrite，只需在 `routes.php` 增加 `content/install-agent` 路由返回脚本文本（可顺带注入 Hub 地址），被监控机无需额外配置。
 - **连接**：agent 启动后**主动外连** Hub 并保持长连接（决策 D11）。PHP + Apache 约束下以**长轮询**实现该语义：agent 发起带 Token 的请求并保持，Hub 需要数据时经该连接下发采集指令；不引入独立 WebSocket 服务进程，复用现有 `/api` 转发链路。实现约束（均经现有代码核实）：
   - 持有上限取 45–55 秒：生产镜像 `Dockerfile.build` 已设 `max_execution_time=60`，顶格持有会被 PHP 直接掐断；若 Hub 前置反代（nginx / Caddy），需同步调大 `proxy_read_timeout`；
@@ -189,7 +189,7 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 
 ## 7. 验收标准（MVP）
 
-1. 添加服务器后，按安装命令在被监控 Linux 机器部署 agent（systemd 服务），连接建立后列表即显示在线（秒级）。
+1. 添加服务器后，按安装命令在被监控 Linux 机器部署 agent（宿主机为 systemd 服务，容器内为后台进程 + PID 文件），连接建立后列表即显示在线（秒级）。
 2. 列表正确展示在线 / 离线状态（停止 agent 服务后秒级标记离线）。
 3. amd64 与 arm64 两种架构的二进制均可正常安装、连接与采集。
 4. 详情页三张图表与磁盘、Docker 数据与 `htop` / `df` / `docker stats` 肉眼一致。

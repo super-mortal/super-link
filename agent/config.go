@@ -21,6 +21,10 @@ const (
 	// 与安装脚本命令行参数 / 环境变量兜底的命名一致
 	envHubURL     = "HUB_URL"
 	envAgentToken = "AGENT_TOKEN"
+	// envLogFile 日志文件路径（可选）：安装脚本在无 systemd 的容器内导出
+	// LINK_AGENT_LOG=/var/log/link-agent.log，agent 直接追加写入该文件；
+	// 未设置或文件不可写时退回 stderr（systemd journal 采集的默认路径）
+	envLogFile = "LINK_AGENT_LOG"
 )
 
 // Config link-agent 运行配置

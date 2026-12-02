@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -37,9 +38,11 @@ import (
 var version = "dev"
 
 func main() {
-	// 标准库 slog 输出到 stderr：systemd journal 采集（journalctl -u
-	// link-agent 可见），与 dev-spec「日志格式」对 agent 的约定一致
-	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	// 标准库 slog 默认输出到 stderr：systemd journal 采集（journalctl -u
+	// link-agent 可见）；无 systemd 的容器内由安装脚本导出 LINK_AGENT_LOG，
+	// 改写入 /var/log/link-agent.log（见 newLogWriter）。日志只记录 Hub 地址、
+	// 版本与错误原因，从不记录 Agent Token（PRD §5.6 / D6）。
+	logger := slog.New(slog.NewTextHandler(newLogWriter(), nil))
 	slog.SetDefault(logger)
 
 	cfg, err := LoadConfig(defaultConfigPath)
@@ -73,6 +76,28 @@ func main() {
 	a.run(ctx)
 
 	logger.Info("link-agent 已退出")
+}
+
+// newLogWriter 选择日志输出目标：
+//
+//   - 默认 stderr：systemd 分支由 journald 采集（journalctl -u link-agent）；
+//   - 设置 LINK_AGENT_LOG（安装脚本的容器分支）时追加写入该文件，路径固定为
+//     /var/log/link-agent.log，避免容器内日志只留在已退出的安装进程里；
+//   - 文件打不开（权限 / 目录缺失）时静默回退 stderr，不因日志问题阻断守护进程。
+//
+// 日志内容只包含版本、Hub 地址与错误原因；Agent Token 只走 X-Agent-Token
+// 请求头，从不写入日志（PRD §5.6 / 决策 D6）。文件由进程持有到退出，
+// 无需关闭；轮转 / 截断由外部 logrotate 或定时任务处理（见安装指南）。
+func newLogWriter() io.Writer {
+	path := strings.TrimSpace(os.Getenv(envLogFile))
+	if path == "" {
+		return os.Stderr
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
+	if err != nil {
+		return os.Stderr
+	}
+	return f
 }
 
 // agent link-agent 运行时：配置、日志、共享 HTTP 客户端、退避器与采集器。

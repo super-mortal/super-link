@@ -2,7 +2,9 @@
 
 super-link 服务器监控模块的被监控端守护进程（PRD：`../docs/prd/server.md` §5.2 / 决策 D2 / D11）。
 
-Go 编写的静态单二进制、零第三方依赖，由 systemd 托管（开机自启、崩溃自动重启）。
+Go 编写的静态单二进制、零第三方依赖。宿主机由 systemd 托管（开机自启、崩溃自动
+重启）；没有 systemd 的容器内以 `setsid` 后台进程 + PID 文件常驻（不依赖
+entrypoint / cron，容器重启后需重跑安装命令）。
 agent 启动后主动外连 Hub 并保持长连接（长轮询语义），Hub 每 2 分钟在连接上触发
 一次采集指令，agent 采集后主动回传本机指标快照（CPU / 内存 / 根文件系统磁盘 /
 网络 / 负载 / 开机时长 / Docker 容器）。
@@ -11,7 +13,7 @@ agent 启动后主动外连 Hub 并保持长连接（长轮询语义），Hub �
 
 | 文件 | 说明 |
 | --- | --- |
-| `main.go` | 入口：配置加载、日志、信号处理（SIGTERM/SIGINT 优雅退出）、连接循环与长轮询闭环（`connectOnce` / `collectAndReport`；HTTP 客户端不设总超时，取消走请求级 context） |
+| `main.go` | 入口：配置加载、日志（默认 stderr；容器分支经 `LINK_AGENT_LOG` 写 `/var/log/link-agent.log`）、信号处理（SIGTERM/SIGINT 优雅退出）、连接循环与长轮询闭环（`connectOnce` / `collectAndReport`；HTTP 客户端不设总超时，取消走请求级 context） |
 | `config.go` | 配置：`/etc/link-agent/config`（KEY=VALUE）+ 环境变量覆盖 |
 | `backoff.go` | 指数退避重连框架（初始 1s、倍数 2、上限 60s、±20% 抖动） |
 | `backoff_test.go` | 退避框架单元测试（`go test ./...`） |
@@ -28,7 +30,7 @@ agent 启动后主动外连 Hub 并保持长连接（长轮询语义），Hub �
 | `snapshot.go` | `Snapshot` 结构体（JSON 字段与后端 report 白名单逐字段对齐）+ `Collector.CollectAll()` 全量采集 |
 | `cpu_test.go` / `memory_test.go` / `disk_test.go` / `network_test.go` / `load_test.go` / `uptime_test.go` / `system_test.go` / `docker_test.go` / `protocol_test.go` / `ip_test.go` | 纯函数单测（fixture 字符串，不依赖真实 `/proc`；docker_test 用 httptest 注入 BaseURL，不碰真实 socket；protocol_test 用 httptest 模拟 Hub 验证指令→回传闭环 / 结束行语义 / 401 停止 / 403 退避 / 保活跳过 / 信封 ok:false；ip_test 覆盖 fib_trie fixture 解析与降级） |
 | `link-agent.service` | systemd unit 模板（与 `install-agent.sh` 内嵌 unit 一致，改一边必须改另一边） |
-| `install-agent.sh` | 被监控机安装脚本（单一事实源，Hub 经 `/content/install-agent` 下发） |
+| `install-agent.sh` | 被监控机安装脚本（单一事实源，Hub 经 `/content/install-agent` 下发）：systemd / 容器两分支自动选择，原子替换二进制，容器分支写 PID 与日志 |
 | `install-agent-guide.md` | AI 安装指南（单一事实源，Hub 经 `/content/install-agent-guide.md` 下发；正文用 `__HUB_URL__` 占位、不含 Token） |
 
 采集器全部经标准库读 `/proc` 与执行 `df`，**不写 `//go:build linux`**：Windows
@@ -71,8 +73,9 @@ gofmt -l . && go vet ./... && go test ./...
 | --- | --- | --- | --- |
 | `HUB_URL` | `HUB_URL` | 是 | super-link（Hub）对外地址，如 `https://link.example.com` |
 | `AGENT_TOKEN` | `AGENT_TOKEN` | 是 | 本机 Agent Token（只走 `X-Agent-Token` 请求头，添加 / 重置时完整展示一次） |
+| — | `LINK_AGENT_LOG` | 否 | 日志文件路径：容器分支由安装脚本设为 `/var/log/link-agent.log`；未设置时写 stderr（systemd journal 采集） |
 
-缺失必填项时 agent 报错退出（中文错误信息，`journalctl -u link-agent` 可见）。
+缺失必填项时 agent 报错退出（中文错误信息，宿主机 `journalctl -u link-agent` 可见，容器分支见 `/var/log/link-agent.log`）。
 其它默认值（采集周期 120s（2 分钟）、长轮询连接超时 70s、普通请求超时 30s）见
 `config.go` 的 `DefaultConfig()`。注意 `ConnectTimeout` 当前未被 HTTP 客户端
 使用：task19 起客户端不设总超时（长轮询 50s 级，总超时只会误杀健康连接），
@@ -81,6 +84,19 @@ gofmt -l . && go vet ./... && go test ./...
 ## 与 install-agent.sh 的关系
 
 安装脚本负责：识别 CPU 架构 → 从 GitHub Release 下载对应静态二进制并校验
-SHA-256 → 安装到 `/usr/local/bin/link-agent` → 写入配置 → 安装
-`link-agent.service` 并启动。本目录的 `link-agent.service` 是同一 unit 的模板
-副本（内容逐字节一致），修改时必须同步脚本内嵌的 heredoc。
+SHA-256 → 原子安装到 `/usr/local/bin/link-agent` → 写入配置
+`/etc/link-agent/config`（600）→ 按环境选择托管方式：
+
+- **systemd**（`systemctl` 且 `/run/systemd/system` 存在）：写
+  `link-agent.service`、`daemon-reload`、首次 `enable --now`、重装 `restart`；
+- **容器**（其余情况）：停旧进程 → `setsid` 后台启动 → PID 写
+  `/run/link-agent.pid` → 日志追加 `/var/log/link-agent.log` → `kill -0` 验证存活。
+
+两条分支都先下载到临时目录并校验，再同目录 `mv` 原子替换，旧进程在替换完成前
+继续服务。`RELEASE_BASE` 仅允许白名单主机（默认 `github.com`，镜像源需显式加入
+`RELEASE_ALLOWED_HOSTS`）；二进制与 `.sha256` 同源，信任边界即所选下载源。
+容器分支不做 entrypoint / cron，容器重启后需重跑安装命令；日志轮转见
+`install-agent-guide.md` §4.3。
+
+本目录的 `link-agent.service` 是 systemd unit 的模板副本（与脚本内嵌 heredoc
+逐字节一致），修改时必须同步脚本内的 unit。

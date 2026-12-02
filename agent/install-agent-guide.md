@@ -21,6 +21,7 @@
 - 宿主机上由 **systemd** 托管（`link-agent.service`，开机自启、崩溃自动重启）。
 - 没有 systemd 的容器内以 **后台进程 + PID 文件** 方式常驻（`/run/link-agent.pid`，日志 `/var/log/link-agent.log`）；容器重启后需要重新执行安装命令。
 - Agent 启动后**主动连接 Hub** 并保持长连接；Hub 每 2 分钟在连接上下发一次采集指令，Agent 采集后**主动上报** CPU、内存、磁盘（仅根文件系统 `/`，immutable 系统为 `/sysroot`）、网络、负载、开机时长与 Docker 数据。
+- 采集口径随运行环境不同：容器内 CPU / 内存 / Swap 默认读 cgroup，磁盘上报根盘（`overlay` 也照常上报），负载 / 开机时长仍是宿主值；详见 §4.5。
 - Hub 地址：`__HUB_URL__`
 - Agent Token：由用户在 super-link「添加服务器 / 重置 Token」弹窗中获取，服务端只保存哈希，明文只展示一次。
 
@@ -171,7 +172,25 @@ tail -n 50 /var/log/link-agent.log
 - 该服务器状态变为「在线」；
 - 基本信息中出现系统、内核、CPU 核数、内存总量、磁盘总量；
 - 2 分钟内出现首批指标（CPU / 内存 / 磁盘 / 网络）与 Docker 数据；
-- 磁盘只显示根文件系统 `/` 的用量（immutable 系统为 `/sysroot`），其他挂载点不上报。
+- 磁盘只显示根文件系统 `/` 的用量（immutable 系统为 `/sysroot`），容器根盘是 `overlay` 也照常显示，其他挂载点不上报。
+
+### 4.5 采集口径（宿主机 / 容器）
+
+| 指标 | 宿主机 | 容器 |
+| --- | --- | --- |
+| CPU / 内存 / Swap | `/proc/stat`、`/proc/meminfo` | 默认 `USE_CGROUP=auto`，检测到容器后读 cgroup（v2 优先、回退 v1）；`true` 强制 cgroup，`false` 强制 `/proc` |
+| 磁盘 | 根文件系统 `/` | 同样只报根文件系统，`overlay` 根盘照常上报 |
+| 网络 | `/proc/net/dev` | 跟随容器网络命名空间：bridge 模式是容器流量，host 网络模式是宿主流量 |
+| 负载 | `/proc/loadavg` | 无独立命名空间，显示**宿主负载** |
+| 开机时长 | `/proc/uptime` | 无独立命名空间，显示**宿主开机时长** |
+| CPU 核数 | 全部核 | 容器可见核数（cpuset / 亲和性），CPU 使用率以同一核数为分母（0–100%） |
+| Docker | `/var/run/docker.sock` | 默认同上，可用 `DOCKER_HOST` 指向 `unix://` / `tcp://`；socket 未挂载时 Docker 区为空 |
+
+- 容器内 cgroup 不可读时，CPU / 内存 / Swap 显示为空（0）并在日志记录原因，**不会**把宿主数据当成容器数据；
+- 容器内安装默认监控**容器本身**（cgroup 口径 + 容器根盘）；若希望上报宿主口径，可设 `USE_CGROUP=false`（CPU / 内存 / Swap 改读宿主 `/proc`，磁盘仍是容器根盘）；
+- 容器需使用私有 cgroup namespace（Docker / Podman 默认）；`--cgroupns=host` 时 cgroup 根就是宿主根，CPU / 内存会变成宿主口径；
+- `USE_CGROUP` / `DOCKER_HOST` 可放在环境变量或 `/etc/link-agent/config`（环境变量优先；安装脚本重装会覆盖配置文件，自定义项需重新写入）；
+- Docker socket 未挂载时 Docker 区为空属预期，agent 只记录一次告警，挂载 / 恢复后自动重试，不影响其他指标。
 
 ## 5. 升级、重装与容器重启
 
@@ -230,6 +249,8 @@ sudo rm -f /usr/local/bin/link-agent
 | `RELEASE_BASE 主机 ... 不在允许列表` | 镜像源未显式授权 | 用 `RELEASE_ALLOWED_HOSTS="github.com <镜像域名>"` 重试 |
 | `systemctl is-active` 不是 active | 配置缺失、Hub 不可达、Token 无效 | 看 `journalctl -u link-agent -n 100` 的具体报错 |
 | Hub 一直显示「等待连接」 | Agent 未启动、Hub 不可达、防火墙拦截 | 宿主机查 `systemctl status`，容器查 `kill -0` / `tail`，并 `curl __HUB_URL__/content/install-agent`、检查出站规则 |
+| 容器内 CPU / 内存 / Swap 显示为 0 | cgroup 未挂载、权限不足或 `USE_CGROUP=false` | 检查 `/sys/fs/cgroup/cpu.stat`、`memory.current` 是否可读；确认 `USE_CGROUP=auto`（或 `true`），并看日志中的 cgroup 失败原因 |
+| Docker 区一直为空 | socket 未挂载 / daemon 未运行 / `DOCKER_HOST` 不支持 | 挂载 `/var/run/docker.sock`，或设置 `DOCKER_HOST=unix:///path/to/docker.sock` / `tcp://host:port`；其他指标不受影响 |
 | 重装后仍连旧 Hub | 旧进程未重启或配置未覆盖 | 宿主机 `systemctl restart link-agent`；容器重跑安装命令，检查 `/etc/link-agent/config` |
 
 ## 8. 安全纪律

@@ -88,7 +88,7 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 ### 5.2 Agent 与连接协议
 
 - **Agent 形态**：Go 编写的单二进制守护进程（命名 `link-agent`），静态编译、零依赖。宿主机以 systemd 托管（`link-agent.service`），开机自启、崩溃自动重启（决策 D2）；没有 systemd 的容器内以 `setsid` 后台进程 + PID 文件（`/run/link-agent.pid`）常驻，日志写 `/var/log/link-agent.log`（不自动轮转，需 `logrotate` 或定时截断）。
-- **安装**：一行命令自动识别架构（`uname -m` → amd64/arm64）下载对应二进制（`link-agent-linux-amd64` / `link-agent-linux-arm64`）、写入配置（`/etc/link-agent/config`：`HUB_URL` 与 `AGENT_TOKEN`，权限 600），再按托管方式启动：systemd 环境写 unit 并 `enable --now` / `restart`；容器环境停旧进程后 `setsid` 后台启动、写 PID、`kill -0` 验证存活。覆盖安装先下载到临时文件、校验通过后原子 `mv` 替换；重复执行即重装。安装命令由 Hub 生成，一键复制。容器重启后不会自动拉起，需要重新执行安装命令（不做 entrypoint / cron）。
+- **安装**：一行命令自动识别架构（`uname -m` → amd64/arm64）下载对应二进制（`link-agent-linux-amd64` / `link-agent-linux-arm64`）、写入配置（`/etc/link-agent/config`：`HUB_URL` 与 `AGENT_TOKEN`，权限 600；可选 `USE_CGROUP` 采集口径与 `DOCKER_HOST` 端点），再按托管方式启动：systemd 环境写 unit 并 `enable --now` / `restart`；容器环境停旧进程后 `setsid` 后台启动、写 PID、`kill -0` 验证存活。覆盖安装先下载到临时文件、校验通过后原子 `mv` 替换；重复执行即重装。安装命令由 Hub 生成，一键复制。容器重启后不会自动拉起，需要重新执行安装命令（不做 entrypoint / cron）。
 - **二进制分发**：agent 产物随主版本发布——同一个 `vX.Y.Z` tag 下 CI 同时产出 Docker 镜像与 `link-agent-linux-amd64` / `link-agent-linux-arm64`，挂同一 GitHub Release（决策 D12）；不做独立版本线，也就不存在「哪个 agent 配哪个 Hub」的兼容矩阵。安装脚本（`install-agent.sh`）由 Hub 提供：Apache 已有 `/content/* → api/index.php` 的 rewrite，只需在 `routes.php` 增加 `content/install-agent` 路由返回脚本文本（可顺带注入 Hub 地址），被监控机无需额外配置。
 - **连接**：agent 启动后**主动外连** Hub 并保持长连接（决策 D11）。PHP + Apache 约束下以**长轮询**实现该语义：agent 发起带 Token 的请求并保持，Hub 需要数据时经该连接下发采集指令；不引入独立 WebSocket 服务进程，复用现有 `/api` 转发链路。实现约束（均经现有代码核实）：
   - 持有上限取 45–55 秒：生产镜像 `Dockerfile.build` 已设 `max_execution_time=60`，顶格持有会被 PHP 直接掐断；若 Hub 前置反代（nginx / Caddy），需同步调大 `proxy_read_timeout`；
@@ -105,23 +105,23 @@ super-link 的定位是「自托管的个人数据管理工具」，服务器状
 
 | 指标 | 数据源与口径 | 说明 |
 | --- | --- | --- |
-| CPU 使用率 | `/proc/stat` 两次采样增量：busy ÷ total，busy = total − idle − iowait；total 剔除 guest/guest_nice | 百分比，0–100；首次采样为 0，计数器重置时重建基线（与 beszel `agent/cpu.go` 一致） |
-| 内存 | `/proc/meminfo`：以 gopsutil `Used` 口径为准（含 shmem），近似 MemTotal − MemAvailable；另报 buff/cache | used / total / cached；beszel 主路径即 gopsutil Used，仅在 Used > Total 时回退 Total − Available |
-| Swap | `/proc/meminfo` | used / total |
-| 磁盘 | `df -P`，只统计真实块设备；排除清单：proc、sysfs、tmpfs、devtmpfs、overlay、squashfs 及零块设备，bind mount 按 (major:minor) 去重 | 每个挂载点 used / total；beszel 范围更窄（root fs + `/extra-filesystems` + 配置项），我方范围更大，去重与排除清单必须封闭 |
-| 网络 | `/proc/net/dev` 每网卡累计值增量 ÷ 实际间隔，**由 agent 侧直接算速率**（与 beszel 一致，Hub 不做换算）；排除 lo、docker*、br-*、veth*、bond*、cali* 与零计数器网卡 | bytes/s；预留 `NICS` 环境变量支持白 / 黑名单与通配符（beszel 同款，后续按需开放） |
-| 负载 | `/proc/loadavg` | 1 / 5 / 15 分钟 |
-| 开机时长 | `/proc/uptime` | 秒 |
-| 系统信息 | `uname -a`、`/etc/os-release`、`nproc` | 首次或变化时回传：发行版、内核、CPU 核数 |
+| CPU 使用率 | 宿主机：`/proc/stat` 两次采样增量，busy ÷ total，busy = total − idle − iowait，total 剔除 guest/guest_nice；容器（`USE_CGROUP=auto` 检测到容器或强制 `true`）：cgroup 累计 CPU 时间（v2 `cpu.stat` / v1 `cpuacct.usage`）÷（实际间隔 × 容器可见核数） | 百分比，0–100；首次采样为 0，计数器重置时重建基线；cgroup 不可读时留空并记录原因，不回退宿主口径 |
+| 内存 | 宿主机：`/proc/meminfo`，以 gopsutil `Used` 口径为准（含 shmem），近似 MemTotal − MemAvailable，另报 buff/cache；容器：cgroup v2 `memory.current` / `memory.max` / `memory.stat` 或 v1 `memory.*`，上限无限制时用宿主机总量对比 | used / total / cached；cgroup 不可读时留空并记录原因 |
+| Swap | 宿主机：`/proc/meminfo`；容器：cgroup v2 `memory.swap.current` / `memory.swap.max` 或 v1 `memory.memsw.*`，文件缺失按 0 | used / total |
+| 磁盘 | `df -P`，只统计根文件系统（真实块设备或容器 overlay）；排除清单：proc、sysfs、tmpfs、devtmpfs、squashfs 及零块设备（**不含 overlay**），bind mount 按 (major:minor) 去重 | 根文件系统 used / total；容器根盘 overlay 照常上报；其他挂载点不上报 |
+| 网络 | `/proc/net/dev` 每网卡累计值增量 ÷ 实际间隔，**由 agent 侧直接算速率**（与 beszel 一致，Hub 不做换算）；排除 lo、docker*、br-*、veth*、bond*、cali* 与零计数器网卡；容器内跟随容器网络命名空间（bridge 模式为容器流量，host 网络模式为宿主流量） | bytes/s；预留 `NICS` 环境变量支持白 / 黑名单与通配符（beszel 同款，后续按需开放） |
+| 负载 | `/proc/loadavg` | 1 / 5 / 15 分钟；容器内无独立命名空间，为宿主负载 |
+| 开机时长 | `/proc/uptime` | 秒；容器内无独立命名空间，为宿主开机时长 |
+| 系统信息 | `uname -a`、`/etc/os-release`、`nproc` | 首次或变化时回传：发行版、内核、CPU 核数；容器内 CPU 核数为可见核数（cpuset / 亲和性），与 cgroup CPU 百分比同分母 |
 
 **Docker 指标**（每次采集全量快照，走 Docker Engine API，不用 `docker stats` CLI）：
 
 | 指标 | 数据源与口径 | 说明 |
 | --- | --- | --- |
-| 容器列表 | Docker Engine API `/containers/json` + `/containers/{id}/stats` | 容器名、CPU %、内存用量、网络 RX / TX、运行状态 |
+| 容器列表 | Docker Engine API `/containers/json` + `/containers/{id}/stats`；端点默认 `/var/run/docker.sock`，支持 `DOCKER_HOST` 的 `unix://` / `tcp://` | 容器名、CPU %、内存用量、网络 RX / TX、运行状态 |
 | 容器 CPU | 容器 cpu 增量 ÷ system 增量 × 100（**不乘 CPU 核数**：API 的 system_cpu_usage 本身就是全 CPU 累计，乘了会超 100%，beszel 会直接丢弃该样本） | 与 `docker stats` 显示值一致 |
 | 容器内存 | usage − inactive_file（即 `stats.memory.stats` 口径） | 与 `docker stats` 显示值一致 |
-| Docker 不可用 | API 连接失败或无权限 | 该字段为空即可，不影响其余指标回传 |
+| Docker 不可用 | API 连接失败、无权限或 socket 未挂载 / `DOCKER_HOST` 协议不支持 | 该字段为空即可，不影响其余指标回传；agent 只记录一次告警，恢复后自动重试，不逐周期刷屏 |
 
 ### 5.4 数据保留与清理
 

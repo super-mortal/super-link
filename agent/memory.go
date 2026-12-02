@@ -1,7 +1,7 @@
-// 内存 / Swap 采集器（口径：PRD docs/prd/server.md §5.3「内存 / Swap」；
-// 对照 beszel agent/memory.go 与 agent/system.go calculateHostMemoryUsage）
+// 内存 / Swap 采集器（口径：PRD docs/prd/server.md §5.3「内存 / Swap」；R93）
 //
-// 数据源 /proc/meminfo（单位 kB，换算字节）：
+// 宿主机（USE_CGROUP=false / auto 未检测到容器）：数据源 /proc/meminfo
+// （单位 kB，换算字节）：
 //   - Used = MemTotal − MemAvailable：PRD §5.3 明确的 gopsutil Used 口径
 //     （近似 Total − Available）。MemAvailable 已扣除不可回收页，故 Used
 //     含 shmem；仅在异常（Available > Total）时饱和减法兜底为 0；
@@ -9,6 +9,12 @@
 //     calculateHostMemoryUsage 口径（gopsutil 的 Cached 已含 SReclaimable；
 //     shmem 计入 Cached 但不可回收，扣除避免虚高）；
 //   - Swap used = SwapTotal − SwapFree。
+//
+// 容器（USE_CGROUP=auto 检测到容器，或 true 强制）：改读 cgroup v2
+// （memory.current / memory.max / memory.stat / memory.swap.*）或 v1
+// （memory.* / memory.memsw.*），见 cgroup.go；上限无限制时用宿主机总量做
+// 对比基准。cgroup 读不到时本次上报空值（全 0）并记录原因，不回退宿主
+// /proc，避免假数据。
 //
 // 跨平台取舍同 cpu.go：不写构建标签，非 Linux 运行期降级为全 0 + 日志。
 
@@ -69,8 +75,16 @@ func memoryStatsFrom(m map[string]uint64) MemoryStats {
 	}
 }
 
-// collectMemory 采集内存 / Swap（读取失败返回全 0 + 日志）
+// collectMemory 采集内存 / Swap（cgroup 口径失败或 /proc 读取失败返回全 0 + 日志）
 func collectMemory() MemoryStats {
+	if agentMetrics().useCgroup {
+		stats, err := collectCgroupMemory()
+		if err != nil {
+			slog.Warn("cgroup 内存 / Swap 采集失败，本次留空", "reason", err)
+			return MemoryStats{}
+		}
+		return stats
+	}
 	data, err := os.ReadFile("/proc/meminfo")
 	if err != nil {
 		slog.Warn("内存采集失败，本次报 0", "error", err)

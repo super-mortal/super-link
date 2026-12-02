@@ -2,6 +2,8 @@
 //
 // 数据源 /proc/uptime 第一列（开机以来秒数，带小数；第二列是空闲秒数，与
 // Hub 口径无关）。截断取整：Hub server_metrics.uptime 为 INTEGER 列。
+// 开机时长没有容器命名空间：容器内读到的是**宿主开机时长**（容器启动时间
+// 不等于机器开机时间），与 cgroup 口径的 CPU / 内存不同，文档已明确。
 // 跨平台取舍同 cpu.go：非 Linux 运行期降级为 0 + 日志。
 
 package main

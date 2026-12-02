@@ -13,9 +13,10 @@
 // 额外挂载点配置本轮不做。
 //
 // 伪文件系统排除保留（PRD §5.3「只统计真实块设备」，封闭清单）：proc、sysfs、
-// tmpfs、devtmpfs、overlay、squashfs 及零块设备。根盘若是这些非真实块设备，
-// 返回空 disks 并写警告日志，不影响其他指标（Hub 接受空 disks）。mountinfo
-// 读不到时按 df 源名列兜底排除。
+// tmpfs、devtmpfs、squashfs 及零块设备。overlay 是容器根文件系统本身，按真实
+// 根盘照常上报（R78，对齐 beszel）；只有非根挂载点仍被丢弃。根盘若命中上述
+// 伪文件系统 / 零块设备，返回空 disks 并写警告日志，不影响其他指标（Hub 接受
+// 空 disks）。mountinfo 读不到时按 df 源名列兜底排除。
 //
 // 跨平台取舍同 cpu.go：非 Linux 运行期 df / mountinfo 缺失，降级为空列表
 // + 日志（Hub 接受空 disks，不影响其余指标——PRD §5.3）。
@@ -54,7 +55,6 @@ var excludedFsTypes = map[string]bool{
 	"sysfs":    true,
 	"tmpfs":    true,
 	"devtmpfs": true,
-	"overlay":  true,
 	"squashfs": true,
 }
 
@@ -66,7 +66,6 @@ var excludedFsNames = map[string]bool{
 	"tmpfs":    true,
 	"devtmpfs": true,
 	"udev":     true,
-	"overlay":  true,
 	"squashfs": true,
 }
 

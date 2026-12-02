@@ -14,6 +14,9 @@ import (
 // 单一事实源：KEY=VALUE 行，HUB_URL 与 AGENT_TOKEN 两个键）。
 // systemd unit 另以 EnvironmentFile=-/etc/link-agent/config 把同一文件
 // 注入环境变量作为双保险，因此正常情况下环境变量与文件值同源。
+//
+// 配置文件还可选写 USE_CGROUP / DOCKER_HOST（采集口径），由 readAgentSetting
+// 读取；安装脚本重装会覆盖该文件，自定义项重装后需重新写入。
 const (
 	// defaultConfigPath 默认配置文件路径（安装脚本固定写入该路径）
 	defaultConfigPath = "/etc/link-agent/config"
@@ -134,6 +137,20 @@ func parseConfigFile(path string) (map[string]string, error) {
 		return nil, fmt.Errorf("读取配置文件失败：%s（%w）", path, err)
 	}
 	return values, nil
+}
+
+// readAgentSetting 读取运行期可调项（USE_CGROUP / DOCKER_HOST）：
+// 优先级与 LoadConfig 一致（环境变量 > 配置文件）。读取失败返回空串，
+// 调用方按默认值处理，不因配置问题阻断守护进程。
+func readAgentSetting(key string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	values, err := parseConfigFile(defaultConfigPath)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(values[key])
 }
 
 // unquote 剥除值两侧的成对引号（'x' 或 "x"）：systemd EnvironmentFile 与

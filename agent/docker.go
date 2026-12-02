@@ -5,6 +5,11 @@
 //   - GET /containers/json                     容器列表（Id / Names / State / Status）
 //   - GET /containers/{id}/stats?stream=false  单次统计快照（one-shot）
 //
+// 连接端点：默认 /var/run/docker.sock；支持 DOCKER_HOST（环境变量 > 配置文件）
+// 的 unix:///path/to.sock 与 tcp://host:port 两种形式（R93）。socket 未挂载 /
+// daemon 不可用时 Docker 区返回空列表，且只记录一次告警（恢复后自动重试并
+// 记恢复日志），不在每个采集周期刷屏。
+//
 // 三项指标口径（PRD §5.3，与 docker stats 显示值一致）：
 //   - CPU：容器 cpu 增量 ÷ system 增量 × 100，**不乘 CPU 核数**——API 的
 //     system_cpu_usage 是全 CPU（所有核）累计值，乘核数会双算、结果超
@@ -35,6 +40,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -46,6 +52,10 @@ import (
 )
 
 const (
+	// envDockerHost Docker Engine API 端点：unix:///path/to.sock 或
+	// tcp://host:port（R93；不设置时用 defaultDockerSocket）
+	envDockerHost = "DOCKER_HOST"
+
 	// dockerRequestTimeout Docker API 单请求超时：采集不能拖垮 task19 的
 	// 回传循环。socket 不存在时拨号立即失败（不等超时）；该值主要兜底僵死
 	// 的 daemon（beszel 取 2.1s；本探针 2 分钟一采、容器数少，放宽到 5s）
@@ -86,6 +96,9 @@ type DockerCollector struct {
 	// （而非整轮一个时刻）：单容器某轮 stats 失败时基线不动，下一轮的
 	// 增量与间隔仍自洽，不会把两轮增量按一轮间隔压缩成虚高速率
 	lastAt map[string]time.Time
+	// degraded Docker 不可用（socket 未挂载 / daemon 未运行 / 无权限）时
+	// 只记一次日志；恢复后记一次恢复日志，避免每个采集周期刷屏（R93）
+	degraded bool
 }
 
 // dockerCPUCounter 容器 CPU 累计计数器（stats.cpu_stats 口径，单位纳秒；
@@ -147,9 +160,61 @@ type dockerNetworkCounters struct {
 	TxBytes uint64 `json:"tx_bytes"`
 }
 
-// NewDockerCollector 构造默认采集器：经 unix socket 连本机 Docker Engine
+// dockerEndpoint DOCKER_HOST 解析结果：unix socket 或 tcp 地址二选一
+type dockerEndpoint struct {
+	baseURL    string
+	socketPath string
+}
+
+// dockerEndpointFromHost 解析 DOCKER_HOST（R93）：
+//   - 空串：默认 /var/run/docker.sock；
+//   - unix:///path/to.sock：unix socket；
+//   - tcp://host:port：HTTP 直连 Docker Engine API；
+//   - 其它协议（npipe / ssh 等）不支持的返回明确错误，Docker 区留空。
+func dockerEndpointFromHost(raw string) (dockerEndpoint, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return dockerEndpoint{baseURL: dockerBaseHost, socketPath: defaultDockerSocket}, nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return dockerEndpoint{}, fmt.Errorf("解析 DOCKER_HOST 失败：%w", err)
+	}
+	switch parsed.Scheme {
+	case "unix":
+		// 标准写法 unix:///path/to.sock（解析为 Path）；兼容少写一个斜杠的
+		// unix://var/run/docker.sock（解析成 Host + Path）
+		socketPath := parsed.Path
+		if parsed.Host != "" {
+			socketPath = "/" + parsed.Host + parsed.Path
+		}
+		if socketPath == "" {
+			return dockerEndpoint{}, errors.New("DOCKER_HOST 缺少 unix socket 路径")
+		}
+		return dockerEndpoint{baseURL: dockerBaseHost, socketPath: socketPath}, nil
+	case "tcp":
+		if parsed.Host == "" {
+			return dockerEndpoint{}, errors.New("DOCKER_HOST 缺少 host:port")
+		}
+		return dockerEndpoint{baseURL: "http://" + parsed.Host, socketPath: ""}, nil
+	default:
+		return dockerEndpoint{}, fmt.Errorf("DOCKER_HOST 协议 %q 不受支持（仅 unix:// / tcp://）", parsed.Scheme)
+	}
+}
+
+// NewDockerCollector 构造默认采集器：DOCKER_HOST 优先，缺省连本机 unix socket
 func NewDockerCollector() *DockerCollector {
-	return NewDockerCollectorWithSocket(defaultDockerSocket)
+	raw := readAgentSetting(envDockerHost)
+	endpoint, err := dockerEndpointFromHost(raw)
+	if err != nil {
+		// 配置类错误只记一次；Collect 保持空列表，不影响其余指标回传
+		slog.Warn("DOCKER_HOST 不可用，Docker 区保持为空", "value", raw, "reason", err)
+		return &DockerCollector{now: time.Now}
+	}
+	if endpoint.socketPath != "" {
+		return NewDockerCollectorWithSocket(endpoint.socketPath)
+	}
+	return newDockerCollectorWithClient(&http.Client{Timeout: dockerRequestTimeout}, endpoint.baseURL, "")
 }
 
 // NewDockerCollectorWithSocket 指定 unix socket 路径构造采集器
@@ -187,10 +252,22 @@ func newDockerCollectorWithClient(client *http.Client, baseURL, socketPath strin
 // 返回空列表 + warn 日志，绝不向上抛错——快照其余字段照常回传；单容器
 // stats 失败时该容器仍上报（名称 / 状态可见），CPU / 内存 / 网络记 0。
 func (c *DockerCollector) Collect() []DockerContainer {
+	// DOCKER_HOST 不支持等构造期错误：保持空态，不逐周期报错
+	if c.client == nil {
+		return []DockerContainer{}
+	}
 	entries, err := c.listContainers()
 	if err != nil {
-		slog.Warn("Docker 采集失败，本次上报空列表", "error", err, "socket", c.socketPath)
+		if !c.degraded {
+			slog.Warn("Docker 不可用，Docker 区保持为空（后续不重复记录，恢复后自动重试）",
+				"error", err, "socket", c.socketPath, "base_url", c.baseURL)
+			c.degraded = true
+		}
 		return []DockerContainer{}
+	}
+	if c.degraded {
+		slog.Info("Docker 连接已恢复", "socket", c.socketPath, "base_url", c.baseURL)
+		c.degraded = false
 	}
 
 	now := c.now()

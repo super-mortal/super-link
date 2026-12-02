@@ -6,6 +6,8 @@
 // docker*、br-*、veth*、bond*、cali*（回环与容器 / 桥接 / 绑定虚拟网卡，
 // 不是本机真实对外流量）与收发累计均为 0 的零计数器网卡。NICS 白 / 黑名单
 // 预留 nicMatcher 扩展点（PRD：beszel 同款，后续按需开放）。
+// 网络跟随进程所在的网络命名空间：容器内 bridge 模式读到容器流量，host
+// 网络模式读到宿主流量（文档已明确）；与 cgroup 的 CPU / 内存口径各自独立。
 // 跨平台取舍同 cpu.go：非 Linux 运行期降级为 0 + 日志。
 
 package main

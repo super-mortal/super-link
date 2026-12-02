@@ -314,6 +314,51 @@ func TestDockerPruneBaselines(t *testing.T) {
 	}
 }
 
+func TestDockerEndpointFromHost(t *testing.T) {
+	cases := []struct {
+		raw        string
+		wantBase   string
+		wantSocket string
+		wantErr    bool
+	}{
+		{"", dockerBaseHost, defaultDockerSocket, false},
+		{"unix:///var/run/docker.sock", dockerBaseHost, "/var/run/docker.sock", false},
+		{"unix://var/run/docker.sock", dockerBaseHost, "/var/run/docker.sock", false},
+		{"unix:///run/user/1000/docker.sock", dockerBaseHost, "/run/user/1000/docker.sock", false},
+		{"tcp://127.0.0.1:2375", "http://127.0.0.1:2375", "", false},
+		{"tcp://docker.example.com:2376", "http://docker.example.com:2376", "", false},
+		{"unix://", "", "", true},
+		{"tcp://", "", "", true},
+		{"npipe:////./pipe/docker_engine", "", "", true},
+		{"ssh://user@host", "", "", true},
+	}
+	for _, tc := range cases {
+		got, err := dockerEndpointFromHost(tc.raw)
+		if tc.wantErr {
+			if err == nil {
+				t.Fatalf("DOCKER_HOST=%q 应返回错误，实际 %+v", tc.raw, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("DOCKER_HOST=%q 解析失败：%v", tc.raw, err)
+		}
+		if got.baseURL != tc.wantBase || got.socketPath != tc.wantSocket {
+			t.Fatalf("DOCKER_HOST=%q 解析为 %+v，期望 base=%q socket=%q",
+				tc.raw, got, tc.wantBase, tc.wantSocket)
+		}
+	}
+}
+
+func TestNewDockerCollectorUnsupportedHost(t *testing.T) {
+	// 不支持的 DOCKER_HOST：构造期给一次警告，Collect 返回空态而不报错
+	t.Setenv(envDockerHost, "npipe:////./pipe/docker_engine")
+	c := NewDockerCollector()
+	if got := c.Collect(); len(got) != 0 {
+		t.Fatalf("不支持的 DOCKER_HOST 应返回空列表，实际 %+v", got)
+	}
+}
+
 func TestDockerCollectEmptyList(t *testing.T) {
 	// 没装 Docker / daemon 未运行：API 正常返回空列表（与失败降级同效）
 	c, _ := newTestDockerCollector(t, `[]`, nil)

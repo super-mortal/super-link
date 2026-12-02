@@ -26,7 +26,7 @@ const mountinfoFixture = `25 30 0:22 / / rw,relatime - ext4 /dev/sda1 rw
 32 25 8:1 / /mnt/my\040disk rw,relatime shared:7 master:1 - ext4 /dev/sdd1 rw
 `
 
-// dfRootOverlayFixture 根盘为 overlay（容器 / 伪文件系统）
+// dfRootOverlayFixture 容器根盘为 overlay（overlay 根文件系统应照常上报）
 const dfRootOverlayFixture = `Filesystem     1024-blocks      Used Available Capacity Mounted on
 overlay           100000     40000     60000      40% /
 `
@@ -122,18 +122,22 @@ func TestFilterDiskEntriesRootZeroBlocks(t *testing.T) {
 }
 
 func TestFilterDiskEntriesRootOverlay(t *testing.T) {
+	// 容器根盘 overlay 不是噪声：按真实根盘上报一条 "/"（R78）
 	mounts := parseMountinfoContent(mountinfoRootOverlayFixture)
 	disks := filterDiskEntries(parseDfOutput(dfRootOverlayFixture), mounts, "/")
-	if len(disks) != 0 {
-		t.Fatalf("overlay 根盘应返回空列表，实际 %+v", disks)
+	if len(disks) != 1 {
+		t.Fatalf("overlay 根盘应上报一条，实际 %+v", disks)
+	}
+	if disks[0].Mount != "/" || disks[0].Total != 100000*1024 || disks[0].Used != 40000*1024 {
+		t.Fatalf("overlay 根盘结果错误：%+v", disks[0])
 	}
 }
 
 func TestFilterDiskEntriesRootOverlayWithoutMountinfo(t *testing.T) {
-	// mountinfo 缺失时按 df 源列名兜底：根盘源名为 overlay 也返回空
+	// mountinfo 缺失时按 df 源列名兜底：源名 overlay 同样不再排除
 	disks := filterDiskEntries(parseDfOutput(dfRootOverlayFixture), nil, "/")
-	if len(disks) != 0 {
-		t.Fatalf("源名为 overlay 的根盘应返回空列表，实际 %+v", disks)
+	if len(disks) != 1 || disks[0].Mount != "/" {
+		t.Fatalf("源名为 overlay 的根盘应保留，实际 %+v", disks)
 	}
 }
 

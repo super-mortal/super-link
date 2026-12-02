@@ -4,10 +4,12 @@
 // /proc/sys/kernel/osrelease（即 uname -r 的数据源，避免多一次进程创建，
 // 也不用 syscall.Uname——Linux 专属符号会破坏 Windows 交叉编译与单测）；
 // CPU 核数取 runtime.NumCPU（与 nproc 语义一致：遵循进程 CPU 亲和性，
-// 容器内即容器可见核数——PRD §9.2 beszel 在容器内按 cpuset 修正，affinity
-// 口径与之等价且零解析；数 /proc/cpuinfo 会忽略亲和性且需按 physical id /
-// core id 去重，复杂度不值）；架构取 runtime.GOARCH（与 uname -m 的
-// x86_64 / aarch64 等价，且与 CI 产物名 link-agent-linux-amd64 对齐）。
+// 容器内即容器可见核数——cpuset / 亲和性口径）；cgroup CPU 使用率同以
+// 该核数为分母（见 cgroup.go），避免核数按容器、使用率按宿主的口径冲突。
+// PRD §9.2 记录的 beszel 容器内按 cpuset 修正与这里等价；数 /proc/cpuinfo
+// 会忽略亲和性且需按 physical id / core id 去重，复杂度不值）；架构取
+// runtime.GOARCH（与 uname -m 的 x86_64 / aarch64 等价，且与 CI 产物名
+// link-agent-linux-amd64 对齐）。
 // 跨平台取舍同 cpu.go：非 Linux 运行期各项独立降级。
 
 package main

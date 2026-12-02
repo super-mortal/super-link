@@ -13,7 +13,7 @@ use function Framework\data;
 /**
  * POST /api/agent/report —— 快照回传（PRD docs/prd/server.md §5.2 / §5.3 / §5.6 / §6）
  *
- * agent（link-agent）每 5 分钟经长连接收到采集指令（协议见 AgentConnectController
+ * agent（link-agent）每 2 分钟经长连接收到采集指令（协议见 AgentConnectController
  * 文件头注释），采集全量快照后 POST 到本端点。**本类是快照 JSON 字段白名单与
  * 校验规则的唯一事实源**：task18（agent 侧快照组装）与 task19（回传协议）按本节对齐。
  *

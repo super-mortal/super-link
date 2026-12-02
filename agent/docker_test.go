@@ -61,7 +61,7 @@ func newTestDockerCollector(t *testing.T, listJSON string, statsSeq map[string][
 }
 
 func TestDockerCollectCPURate(t *testing.T) {
-	// 单容器 c1，5 分钟间隔（决策 D4 采集周期），5 帧 stats：
+	// 单容器 c1，按 5 分钟测试间隔推进时钟（夹具取值，实际采集周期见 D7），5 帧 stats：
 	// 首帧建基线报 0；随后按「容器 cpu 增量 ÷ system 增量 × 100」计算
 	c, clock := newTestDockerCollector(t,
 		`[{"Id":"c1","Names":["/web"],"State":"running"}]`,

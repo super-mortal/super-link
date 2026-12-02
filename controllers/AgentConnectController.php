@@ -28,8 +28,8 @@ use function Framework\data;
  * 1. 采集指令 {"cmd":"collect"}：agent 立即采集全量快照并经
  *    POST /api/agent/report 回传（快照字段白名单由 task7 定义）。下发节奏
  *    由 Hub 控制：连接建立时若该服务器已满一个采集周期（last_report_at
- *    距今 ≥ 5 分钟，或从未回传）立即下发一次，之后每 5 分钟一次；未满则
- *    等到期再发（单次持有 50s < 周期 300s，一个连接内最多下发一条）。
+ *    距今 ≥ 2 分钟，或从未回传）立即下发一次，之后每 2 分钟一次；未满则
+ *    等到期再发（单次持有 50s < 周期 120s，一个连接内最多下发一条）。
  * 2. 保活空行：Hub 每秒写入一个空行并 flush，agent 跳过即可；空行同时让
  *    Hub 借「写输出」感知 agent 断开（mod_php 下不写输出感知不到）。
  * 3. 结束行 {"ok":true,"action":"reconnect"}：本次长轮询正常到期，agent
@@ -64,8 +64,8 @@ class AgentConnectController implements ControllerInterface
 	 */
 	private const HOLD_SECONDS = 50;
 
-	/** 采集周期（秒）：Hub 每 5 分钟经连接下发一次采集指令（PRD §5.2 / 决策 D4） */
-	private const COLLECT_INTERVAL = 300;
+	/** 采集周期（秒）：Hub 每 2 分钟经连接下发一次采集指令（PRD §5.2 / 决策 D4 / refinements D7） */
+	private const COLLECT_INTERVAL = 120;
 
 	/**
 	 * 连接注册行 TTL（秒）：略大于持有上限，保证连接存活期间自己的注册行
@@ -134,7 +134,7 @@ class AgentConnectController implements ControllerInterface
 
 		while (time() < $deadline) {
 			// 采集指令到期下发：连接建立后的第一次迭代即覆盖「已满一个采集
-			// 周期，立即下发」的场景；之后每 5 分钟一次
+			// 周期，立即下发」的场景；之后每 2 分钟一次
 			if (time() >= $next_collect_at) {
 				$this->writeLine(['cmd' => 'collect']);
 				$next_collect_at = time() + self::COLLECT_INTERVAL;
@@ -249,7 +249,7 @@ class AgentConnectController implements ControllerInterface
 	/**
 	 * 计算下一次采集指令的下发时间戳（PRD §5.2 / 决策 D4）
 	 *
-	 * 连接建立即判定：已满一个采集周期（last_report_at 距今 ≥ 5 分钟）或
+	 * 连接建立即判定：已满一个采集周期（last_report_at 距今 ≥ 2 分钟）或
 	 * 从未回传 → 立即下发（返回当前时间，循环第一次迭代即发出）；未满则
 	 * 返回到期时刻——若在本次 50s 持有内到期则到点下发，否则留给下次重连
 	 * 再判定。时间取服务端时钟，与 last_report_at 的落库时间同一时区

@@ -30,8 +30,8 @@ type Config struct {
 	// AgentToken 本机专属认证凭据：只走 X-Agent-Token 请求头，服务端
 	// 只存哈希，不明文落库（PRD §5.6 / 决策 D6）
 	AgentToken string
-	// CollectInterval 采集周期（默认 300s，决策 D4）：仅作本地参考值，
-	// 实际采集由 Hub 经长连接下发指令控制，agent 不自行定时采集
+	// CollectInterval 采集周期（默认 120s，2 分钟，决策 D4 / refinements D7）：
+	// 仅作本地参考值，实际采集由 Hub 经长连接下发指令控制，agent 不自行定时采集
 	CollectInterval time.Duration
 	// ConnectTimeout 长轮询单次连接超时（默认 70s）：须大于 Hub 的单次
 	// 持有上限 50s（controllers/AgentConnectController.php HOLD_SECONDS），
@@ -46,7 +46,7 @@ func DefaultConfig() Config {
 	return Config{
 		HubURL:          "",
 		AgentToken:      "",
-		CollectInterval: 300 * time.Second,
+		CollectInterval: 120 * time.Second,
 		ConnectTimeout:  70 * time.Second,
 		RequestTimeout:  30 * time.Second,
 	}

@@ -48,7 +48,7 @@ import (
 const (
 	// dockerRequestTimeout Docker API 单请求超时：采集不能拖垮 task19 的
 	// 回传循环。socket 不存在时拨号立即失败（不等超时）；该值主要兜底僵死
-	// 的 daemon（beszel 取 2.1s；本探针 5 分钟一采、容器数少，放宽到 5s）
+	// 的 daemon（beszel 取 2.1s；本探针 2 分钟一采、容器数少，放宽到 5s）
 	dockerRequestTimeout = 5 * time.Second
 
 	// defaultDockerSocket 默认 Docker Engine API socket：被监控机本机

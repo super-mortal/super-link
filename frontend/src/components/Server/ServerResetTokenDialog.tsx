@@ -29,23 +29,33 @@ type ServerResetTokenDialogProps = {
   server: ServerWithStatusType | null;
   /** 重置成功后的回调（详情页重拉：updated_at 等字段变化） */
   onCompleted?: () => void;
+  /**
+   * 外部已完成重置的结果（接入信息卡会话外确认重置后复制）：传入即直接展示指引态，
+   * 复用本弹窗的成功态，不必再走一次二次确认。
+   */
+  initialResult?: ServerTokenResponseType | null;
 };
 
 export const ServerResetTokenDialog = observer(
-  ({ open, onOpenChange, server, onCompleted }: ServerResetTokenDialogProps) => {
+  ({ open, onOpenChange, server, onCompleted, initialResult = null }: ServerResetTokenDialogProps) => {
     const store = useContext(StoreContext);
     /** confirm = 二次确认；guide = 新 Token 与安装命令指引 */
     const [step, setStep] = useState<'confirm' | 'guide'>('confirm');
     const [result, setResult] = useState<ServerTokenResponseType | null>(null);
     const [submitting, setSubmitting] = useState(false);
 
-    // 关闭即回到确认态并清理新 Token：下次打开是一次全新的二次确认
+    // 关闭即回到确认态并清理新 Token；外部带入的重置结果直接进指引态
     useEffect(() => {
       if (!open) {
         setStep('confirm');
         setResult(null);
+        return;
       }
-    }, [open]);
+      if (initialResult) {
+        setResult(initialResult);
+        setStep('guide');
+      }
+    }, [open, initialResult]);
 
     const handleReset = async () => {
       if (!server || submitting) {

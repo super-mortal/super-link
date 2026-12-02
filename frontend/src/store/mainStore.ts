@@ -52,6 +52,7 @@ import {
 } from '@/lib/types.ts';
 import { DEFAULT_MODULE } from '@/lib/modules.ts';
 import { SERVER_STATUS_ORDER } from '@/lib/serverFormat.ts';
+import { clearAgentTokens, rememberAgentToken } from '@/lib/agentTokenCache.ts';
 import { getCookie, writeActiveModule } from '@/lib/utils.ts';
 import { preferencesStore } from './preferencesStore.ts';
 
@@ -427,6 +428,10 @@ class MainStore {
     return tagsArray;
   }
   setIsAuthRequired = (val: boolean) => {
+    // 会话失效（401 / 退出登录）时清空会话内 Token 明文，避免换会话后仍能读到上一会话凭据
+    if (val) {
+      clearAgentTokens();
+    }
     this.isAuthRequired = val;
   };
   /**
@@ -1486,8 +1491,9 @@ class MainStore {
 
   /**
    * 新增服务器（POST /api/servers）。
-   * 返回体含 Token 明文与安装命令——仅此一次完整展示（PRD §5.6 / D6：丢失只能重置），
-   * 调用方（添加弹窗）负责展示与复制，**不得**写入任何持久化存储。
+   * 返回体含 Token 明文与安装命令——仅此一次完整展示（PRD §5.6 / D6：丢失只能重置）。
+   * 同时把明文记入会话内内存缓存（R66 方案 C），本次会话进入详情页可直接复制；
+   * **不得**写入任何持久化存储。
    */
   createServer = async (payload: ServerInputType): Promise<ServerCreateResultType | null> => {
     const response = await this.runRequest(API_ENDPOINTS.servers.create, 'POST', payload, '创建服务器失败');
@@ -1496,13 +1502,14 @@ class MainStore {
       return null;
     }
 
+    const server = response?.data?.server as ServerWithStatusType;
+    const token = response?.data?.token as string;
+    const installCommand = response?.data?.install_command as string;
+    rememberAgentToken(server.id, token);
+
     await this.fetchServers(this.serverListParams);
 
-    return {
-      server: response?.data?.server as ServerWithStatusType,
-      token: response?.data?.token as string,
-      install_command: response?.data?.install_command as string,
-    };
+    return { server, token, install_command: installCommand };
   };
 
   /**
@@ -1596,8 +1603,8 @@ class MainStore {
 
   /**
    * 重置 Agent Token（POST /api/servers/token）：旧 Token 立即失效，新明文仅此次返回。
-   * 响应体含凭据材料，后端已置 no-store；返回值只进调用方（重置弹窗）的内存态，
-   * 不落入本 store 的 observable，更不得写入 localStorage 等持久化存储。
+   * 响应体含凭据材料，后端已置 no-store；返回值只进调用方内存态，同时记入会话内缓存
+   * （R66 方案 C）供接入信息卡直接复制，不写入 localStorage 等持久化存储。
    */
   resetServerToken = async (id: number): Promise<ServerTokenResponseType | null> => {
     const response = await this.runRequest(API_ENDPOINTS.servers.token(id), 'POST', {}, '重置 Token 失败');
@@ -1606,8 +1613,11 @@ class MainStore {
       return null;
     }
 
+    const token = response?.data?.token as string;
+    rememberAgentToken(id, token);
+
     return {
-      token: response?.data?.token as string,
+      token,
       install_command: response?.data?.install_command as string,
     };
   };

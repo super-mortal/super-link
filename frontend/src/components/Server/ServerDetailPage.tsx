@@ -19,7 +19,12 @@ import { ServerResetTokenDialog } from '@/components/Server/ServerResetTokenDial
 import { ServerStatusNotice } from '@/components/Server/ServerStatusNotice.tsx';
 import { StoreContext } from '@/store/storeContext.ts';
 import { SERVER_DEFAULT_RANGE } from '@/lib/serverFormat.ts';
-import type { ServerDetailType, ServerMetricsSeriesType, ServerRangeType } from '@/lib/types.ts';
+import type {
+  ServerDetailType,
+  ServerMetricsSeriesType,
+  ServerRangeType,
+  ServerTokenResponseType,
+} from '@/lib/types.ts';
 
 /** 指标快照轮询间隔（PRD §5.5「指标快照每 30 秒轮询」）；连接状态同轮刷新，断开即时反映 */
 const POLL_INTERVAL_MS = 30_000;
@@ -78,6 +83,11 @@ export const ServerDetailPage = observer(() => {
   /** 暂停 / 恢复无弹窗：pauseOpen 兼任「进行中」守卫，防止连点产生并发 PATCH */
   const [pauseOpen, setPauseOpen] = useState(false);
   const [resetTokenOpen, setResetTokenOpen] = useState(false);
+  /**
+   * 接入信息卡会话外确认重置的结果（R66 方案 A）：非空时重置弹窗直接进指引态展示新 Token，
+   * 关闭弹窗即清空，避免下次从头部「重置 Token」进入时误跳到上一次的旧结果。
+   */
+  const [cardResetResult, setCardResetResult] = useState<ServerTokenResponseType | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   /**
@@ -319,7 +329,10 @@ export const ServerDetailPage = observer(() => {
                 memTotal={memTotal}
                 onEdit={() => setEditOpen(true)}
                 onTogglePause={() => void handleTogglePause()}
-                onResetToken={() => setResetTokenOpen(true)}
+                onResetToken={() => {
+                  setCardResetResult(null);
+                  setResetTokenOpen(true);
+                }}
                 onDelete={() => setDeleteOpen(true)}
               />
 
@@ -360,7 +373,13 @@ export const ServerDetailPage = observer(() => {
                   {/* 接入信息卡：外层 div 提供滚动锚点（列表卡片「查看接入指引 →」跳转目标，
                       refinements §4.1）；scroll-mt 避免滚动后卡片顶边贴死容器 */}
                   <div ref={installCardRef} id="server-install-card" className="scroll-mt-4">
-                    <ServerInstallCard />
+                    <ServerInstallCard
+                      server={detail.server}
+                      onResetForCopy={(result) => {
+                        setCardResetResult(result);
+                        setResetTokenOpen(true);
+                      }}
+                    />
                   </div>
                 </div>
               </div>
@@ -380,9 +399,15 @@ export const ServerDetailPage = observer(() => {
       {/* 重置 Token 弹窗：二次确认 → 新 Token 明文与安装命令一次性展示（与添加弹窗共用 ServerTokenGuide） */}
       <ServerResetTokenDialog
         open={resetTokenOpen}
-        onOpenChange={setResetTokenOpen}
+        onOpenChange={(open) => {
+          setResetTokenOpen(open);
+          if (!open) {
+            setCardResetResult(null);
+          }
+        }}
         server={detail?.server ?? null}
         onCompleted={reloadDetail}
+        initialResult={cardResetResult}
       />
       {/* 删除确认弹窗：历史数据级联删除，确认后跳回列表（store 已负责刷新列表） */}
       <ServerDeleteDialog

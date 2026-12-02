@@ -18,7 +18,7 @@ use function Framework\success;
  * `git ls-remote --heads`：只列远端 refs、不下载工作区，与 clone 使用同一套
  * 加速前缀（insteadOf）与出站代理（http.proxy / https.proxy）叠加规则。
  *
- * - 探测仓库固定为 PROBE_REPOSITORY，不接受任意 URL（避免被当作 SSRF 探测器）；
+ * - 探测仓库固定为 PROBE_REPOSITORY（本项目仓库），不接受任意 URL（避免被当作 SSRF 探测器）；
  * - direct 只探直连、proxy 只探加速前缀（未填前缀返回不可用说明）、auto 两项都探；
  * - 探测参数优先取请求体（允许测试未保存的表单值），缺省回落 Config 已保存值；
  * - 响应保留旧字段 reachable / target / elapsed_ms / error（取结论项），旧前端不崩；
@@ -26,7 +26,7 @@ use function Framework\success;
  */
 class SettingsNetworkTestController implements ControllerInterface
 {
-	const PROBE_REPOSITORY = 'https://github.com/octocat/Hello-World.git';
+	const PROBE_REPOSITORY = 'https://github.com/super-mortal/super-link.git';
 	const TIMEOUT_SECONDS = 12;
 
 	public function __invoke(array $input): ResponseInterface

@@ -7,6 +7,7 @@ use Controllers\AgentReportController;
 use Controllers\AppInfoController;
 use Controllers\AuthLoginController;
 use Controllers\InstallAgentController;
+use Controllers\InstallAgentGuideController;
 use Framework\Exceptions\DatabaseNotFound;
 use Framework\Exceptions\UnauthorizedException;
 use Framework\ServiceContainer;
@@ -27,6 +28,8 @@ class AuthenticationMiddleware extends MiddlewareAbstract
 		AgentConnectController::class,
 		AgentReportController::class,
 		InstallAgentController::class,
+		// AI 安装指南（refinements-v0.1.3-3 R68）：目标机上的 AI 未登录也要能读取
+		InstallAgentGuideController::class,
 	];
 
 	public function handle()

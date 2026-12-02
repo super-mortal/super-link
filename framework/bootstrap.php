@@ -3,6 +3,7 @@
 use Controllers\AgentConnectController;
 use Controllers\AgentReportController;
 use Controllers\InstallAgentController;
+use Controllers\InstallAgentGuideController;
 use Exception;
 use Framework\Application;
 use Framework\Middlewares\AuthenticationMiddleware;
@@ -41,6 +42,7 @@ $agent_controllers = [
 	AgentConnectController::class,
 	AgentReportController::class,
 	InstallAgentController::class,
+	InstallAgentGuideController::class,
 ];
 
 $is_agent_request = false;

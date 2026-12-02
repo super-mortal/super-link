@@ -29,6 +29,7 @@ use Controllers\ImportBookmarksController;
 use Controllers\ImportDataController;
 use Controllers\ImportPocketController;
 use Controllers\InstallAgentController;
+use Controllers\InstallAgentGuideController;
 use Controllers\ItemsCreateController;
 use Controllers\ItemsDeleteController;
 use Controllers\ItemsFetchMetadataController;
@@ -410,6 +411,11 @@ return [
 	'content' => [
 		'install-agent' => [
 			'GET' => InstallAgentController::class,
+		],
+		// AI 安装指南（refinements-v0.1.3-3 R68 / D5）：与安装脚本同一 /content/* 形态，
+		// 带 .md 便于 AI 识别；无鉴权、不含 Token，供被监控机上的 AI 未登录读取
+		'install-agent-guide.md' => [
+			'GET' => InstallAgentGuideController::class,
 		],
 	],
 ];

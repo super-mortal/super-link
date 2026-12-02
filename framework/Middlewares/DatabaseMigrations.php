@@ -5,6 +5,7 @@ namespace Framework\Middlewares;
 use Controllers\AgentConnectController;
 use Controllers\AgentReportController;
 use Controllers\InstallAgentController;
+use Controllers\InstallAgentGuideController;
 use Framework\Exceptions\DatabaseNotFound;
 use Framework\ServiceContainer;
 use Models\Repository;
@@ -20,6 +21,7 @@ class DatabaseMigrations extends MiddlewareAbstract
 		AgentConnectController::class,
 		AgentReportController::class,
 		InstallAgentController::class,
+		InstallAgentGuideController::class,
 	];
 
 	public function handle()

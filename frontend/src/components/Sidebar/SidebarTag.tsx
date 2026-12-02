@@ -27,6 +27,8 @@ import {
   SIDEBAR_ROW_DOT_NESTED_CLASS,
   SIDEBAR_ROW_LEAF_INDENT_CLASS,
   SIDEBAR_ROW_SLOT_CLASS,
+  SIDEBAR_ROW_SUBLIST_DEEP_INDENT_CLASS,
+  SIDEBAR_ROW_SUBLIST_INDENT_CLASS,
 } from '@/lib/sidebarRow.ts';
 import { TagType } from '@/lib/types.ts';
 import { DeleteTagDialog } from '@/components/Sidebar/DeleteTagDialog.tsx';
@@ -393,12 +395,13 @@ export function SidebarTag({
         }
         childTags={
           <CollapsibleContent>
-            {/* O-10：每级一条左侧竖线表达层级；一级子列表缩进 8px + 6px，更深层级只保留
-                4px + 4px 增量（按钮内边距同步收到 12px），避免深层标签越来越窄 */}
+            {/* O-10：每级一条左侧竖线表达层级；R82：子列表缩进只用左内边距（一级 14px、更深每级 +8px），
+                不再用 ms-* 水平外边距——否则子列表比父行窄、缩进口径掺入外边距；
+                只加内边距时子行与父行同宽，`absolute right-1` 的计数在所有层级落在同一条竖线上 */}
             <ul
               className={cn(
                 'border-sidebar-border flex min-w-0 flex-col gap-1 border-l py-0.5',
-                depth === 0 ? 'ms-2 ps-1.5' : 'ms-1 ps-1'
+                depth === 0 ? SIDEBAR_ROW_SUBLIST_INDENT_CLASS : SIDEBAR_ROW_SUBLIST_DEEP_INDENT_CLASS
               )}
             >
               {renderedChildTags}

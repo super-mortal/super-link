@@ -38,6 +38,16 @@ export const SIDEBAR_ROW_LEAF_INDENT_CLASS = 'ps-6';
 /** §2.2 第三级起叶子行：外层列表已缩进，内边距收到 0.75rem，避免深层标签逐级变窄 */
 export const SIDEBAR_ROW_DEEP_LEAF_INDENT_CLASS = 'ps-3';
 
+/**
+ * R82 标签子列表缩进：只加左内边距，不加水平外边距。
+ * 有外边距时子列表比父行窄（缩进口径掺入外边距）；去掉外边距后子行与父行同宽，
+ * 计数容器 `absolute right-1` 贴在行右端，一级 / 二级 / 三级计数必然落在同一条竖线上。
+ */
+export const SIDEBAR_ROW_SUBLIST_INDENT_CLASS = 'ps-3.5';
+
+/** R82 第三级起子列表：累计缩进与旧口径一致（一级 14px、更深每级 +8px），同样只加左内边距 */
+export const SIDEBAR_ROW_SUBLIST_DEEP_INDENT_CLASS = 'ps-2';
+
 /** §2.2 右侧计数：距右 0.25rem、11px、透明度 0.8、等宽数字 */
 export const SIDEBAR_ROW_COUNT_CLASS =
   'pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 text-[11px] font-medium tabular-nums opacity-80';

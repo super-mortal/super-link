@@ -109,24 +109,27 @@ export const ServerCard = observer(({ server, onOpen, onOpenInstall }: ServerCar
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onOpen(server.id)}
-      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onOpen(server.id);
-        }
-      }}
       className={cn(
-        'bg-card hover:border-ring flex min-h-[18.5rem] min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition-colors',
+        'bg-card flex min-h-[18.5rem] min-w-0 flex-col overflow-hidden rounded-lg border',
         dimmed && 'opacity-55'
       )}
     >
-      {/* 头部条：只保留状态点（颜色即状态，文字放页脚）与名称；右上角留给操作按钮（refinements §4.7） */}
-      <div className="bg-muted/45 flex min-w-0 items-center gap-2 border-b px-4 py-[0.6875rem]">
+      {/* 头部条：只保留状态点（颜色即状态，文字放页脚）与名称；右上角留给操作按钮（refinements §4.7）。
+          仅这块可进入详情（R70，与账号卡片 R46 一致）：整卡不再绑定点击，避免查看指标 / 页脚时误触。 */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onOpen(server.id)}
+        onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onOpen(server.id);
+          }
+        }}
+        className="group bg-muted/45 focus-visible:ring-ring flex min-w-0 cursor-pointer items-center gap-2 border-b px-4 py-[0.6875rem] focus-visible:ring-2 focus-visible:outline-none"
+      >
         <span className={cn('size-2 shrink-0 rounded-full', status.dot)} title={status.label} />
-        <h4 className="truncate text-sm font-semibold">{server.name}</h4>
+        <h4 className="truncate text-sm font-semibold group-hover:underline">{server.name}</h4>
       </div>
 
       {/* 系统信息行：发行版 · CPU 核数 · 内存总量 · IP（R65 / D3）；未回传时 os_name 为空，
@@ -197,13 +200,8 @@ export const ServerCard = observer(({ server, onOpen, onOpenInstall }: ServerCar
           </p>
           <button
             type="button"
-            // 卡片整体是 role=button：点击 / 回车都要阻止冒泡，否则会先按普通打开处理，
-            // 丢掉「滚动到接入信息卡」的路由 state
-            onClick={(event) => {
-              event.stopPropagation();
-              onOpenInstall(server.id);
-            }}
-            onKeyDown={(event) => event.stopPropagation()}
+            // 打开详情并带到接入信息卡，与头部「进入详情」的目标区域不同（R70 / refinements §4.1）
+            onClick={() => onOpenInstall(server.id)}
             className="text-primary mt-1 text-xs hover:underline"
           >
             查看接入指引 →

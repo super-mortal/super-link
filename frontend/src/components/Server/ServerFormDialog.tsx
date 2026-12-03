@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import z from 'zod';
-import { Server, ShieldCheck } from 'lucide-react';
+import { Server } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import {
   Dialog,
@@ -251,16 +251,6 @@ export const ServerFormDialog = observer(({ open, onOpenChange, server = null, o
                   />
                 </div>
               </div>
-
-              {/* 凭据说明（R53）：编辑态提示 Token 不受影响，避免用户误以为改名 / 换组会轮换凭据 */}
-              <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
-                <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {isEdit
-                    ? 'Agent Token 不受本次修改影响；需要轮换请在详情页「重置 Token」。'
-                    : '凭据只有 Agent Token：仅创建时完整展示一次，服务端只保存哈希，不需要 SSH 密码或密钥。'}
-                </span>
-              </p>
 
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>

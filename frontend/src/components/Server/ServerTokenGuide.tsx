@@ -1,4 +1,4 @@
-import { Bot, ClipboardCopy, Copy, KeyRound, ShieldCheck, Terminal } from 'lucide-react';
+import { Bot, ClipboardCopy, Copy, KeyRound, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { copySecret } from '@/lib/copySecret.ts';
 import { buildInstallPrompt } from '@/lib/installPrompt.ts';
@@ -42,10 +42,6 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
             复制
           </Button>
         </div>
-        <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
-          <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>服务端只保存 Token 哈希，关闭本弹窗后无法再次查看明文；遗失只能「重置 Token」重新生成。</span>
-        </p>
       </section>
 
       <section className="flex min-w-0 flex-col gap-2">
@@ -68,9 +64,6 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
             复制
           </Button>
         </div>
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          安装脚本自动识别架构（amd64/arm64）下载静态二进制并注册 systemd 服务；Agent 通过 Token 认证，不需要 SSH 凭据。
-        </p>
       </section>
 
       <section className="flex min-w-0 flex-col gap-2">
@@ -94,9 +87,6 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
             复制
           </Button>
         </div>
-        <p className="text-muted-foreground text-xs leading-relaxed">
-          已包含当前 Hub 地址与本次的 Agent Token；粘贴给 AI 后，由其按指南完成安装与验证。
-        </p>
       </section>
     </div>
   );

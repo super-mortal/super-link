@@ -9,7 +9,7 @@ import {
 } from '@/lib/sidebarRow.ts';
 
 type SidebarSectionProps = {
-  /** 分区标题：书签「标签」、Skill「分类」、账号库「平台」、服务器「分组」 */
+  /** 分区标题：书签 / Skills「标签」、账号库「平台」、服务器「分组」 */
   label: React.ReactNode;
   /** 头部「更多」菜单（整个 DropdownMenu）；触发器请用 SIDEBAR_SECTION_ACTION_CLASS，不传渲染不可见占位 */
   more?: React.ReactNode;

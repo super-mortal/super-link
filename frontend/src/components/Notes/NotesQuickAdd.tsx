@@ -60,10 +60,11 @@ export const NotesQuickAdd = observer(() => {
         value={title}
         onChange={(event) => setTitle(event.target.value)}
         maxLength={100}
-        placeholder="标题（选填，留空时用内容首行）"
+        placeholder="标题"
         aria-label="随手记标题"
         className="h-8 border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
       />
+      <div className="bg-border h-px w-full shrink-0" aria-hidden="true" />
       <Textarea
         ref={contentRef}
         value={content}

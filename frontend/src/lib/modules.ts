@@ -132,10 +132,10 @@ const BOOKMARKS_MODULE = {
 
 const SKILLS_MODULE = {
   key: 'skills',
-  label: 'Skill',
+  label: 'Skills',
   noun: 'Skill',
   pagination: { count: ' Skill', size: '条' },
-  sectionLabel: '分类',
+  sectionLabel: '标签',
   dateLabel: '安装时间',
   titleLabel: '名称',
   addLabel: '安装 Skill',

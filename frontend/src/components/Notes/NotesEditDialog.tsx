@@ -59,7 +59,7 @@ export const NotesEditDialog = ({ note, onClose }: NotesEditDialogProps) => {
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={100}
-            placeholder="标题（选填，留空时用内容首行）"
+            placeholder="标题"
             aria-label="随手记标题"
             autoFocus
           />

@@ -652,7 +652,7 @@ export const SkillDetail = observer(() => {
           </div>
         </div>
 
-        <div className={cn('mt-4 grid grid-cols-1 gap-4', !isFocusMode && 'lg:grid-cols-3')}>
+        <div className={cn('mt-4 grid grid-cols-1 items-start gap-4', !isFocusMode && 'lg:grid-cols-3')}>
           <div className={cn('bg-card rounded-lg border p-5', !isFocusMode && 'lg:col-span-2')}>
             <div className="mb-3 flex flex-wrap items-center gap-2 border-b pb-3">
               <FileText className="text-muted-foreground size-4" />
@@ -700,22 +700,6 @@ export const SkillDetail = observer(() => {
                 </Button>
               </div>
             </div>
-            {isFocusMode && showToc && (
-              // 专注阅读隐藏了右侧信息栏，目录回到正文顶部，默认收起（R13）
-              <details className="bg-muted/30 mb-3 rounded-md border">
-                <summary className="text-muted-foreground cursor-pointer px-3 py-2 text-[12px] select-none">
-                  目录
-                </summary>
-                <div className="border-t px-1 py-1">
-                  <SkillToc
-                    items={tocItems}
-                    activeId={activeHeadingId}
-                    onSelect={scrollToHeading}
-                    className="max-h-64"
-                  />
-                </div>
-              </details>
-            )}
             {content.trim() === '' ? (
               <p className="text-muted-foreground text-[13px]">暂无 SKILL.md 内容</p>
             ) : markdownView === 'raw' ? (

@@ -7,13 +7,13 @@ use Framework\Exceptions\DataWriteException;
 
 class GitHelper
 {
-	const CLONE_TIMEOUT_SECONDS = 60;
+	const CLONE_TIMEOUT_SECONDS = 300;
 	const FETCH_TIMEOUT_SECONDS = 20;
 	const PULL_TIMEOUT_SECONDS = 20;
 	// R15：「测试连接」探测超时（只列远端 refs，不下载工作区）
 	const PROBE_TIMEOUT_SECONDS = 12;
 	// O-5：auto 档位下直连尝试用较短超时，失败后再走代理（沿用上面的完整超时），
-	// 避免用户等待「60 秒 + 60 秒」
+	// 避免用户等待「10 秒 + 5 分钟」
 	const DIRECT_TIMEOUT_SECONDS = 10;
 	const ERROR_OUTPUT_LIMIT = 500;
 	const TIMEOUT_EXIT_CODE = 124;

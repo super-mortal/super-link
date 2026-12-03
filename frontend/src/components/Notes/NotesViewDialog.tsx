@@ -26,7 +26,7 @@ type NotesViewDialogProps = {
 /**
  * 记事大号查看弹窗（refinements-v0.1.3 R8，参照原型 v4 交互）。
  *
- * 布局：标题 + 时间 → 可滚动的完整正文 → 底部「复制 / 编辑」，删除固定在右下角；
+ * 布局：标题 + 时间 → 可滚动的完整正文 → 底部左侧「删除 / 编辑」，复制固定在右下角；
  * 关闭只用 DialogContent 自带的右上角 X，不额外放关闭按钮。
  * 正文按原始换行等宽展示、超长内容在 `.no-scrollbar` 容器内滚动，不撑破弹窗。
  * 删除二次确认复用共享 DeleteDialog（与待办一致），删除成功后连本层一起关闭。
@@ -62,31 +62,31 @@ export const NotesViewDialog = ({ note, onClose, onCopy, onEdit, onDelete }: Not
 
         <DialogFooter className="flex-row items-center justify-between gap-2 border-t px-6 py-4 sm:justify-between">
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => onCopy(note)}>
-              <CopyIcon />
-              复制
-            </Button>
+            <DeleteDialog
+              itemsCount={1}
+              noun="这条随手记"
+              description={`「${title}」删除后无法恢复。`}
+              onConfirm={async () => {
+                const ok = await onDelete(note);
+                if (ok) {
+                  onClose();
+                }
+              }}
+            >
+              <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                <Trash2Icon />
+                删除
+              </Button>
+            </DeleteDialog>
             <Button variant="outline" onClick={() => onEdit(note)}>
               <PencilIcon />
               编辑
             </Button>
           </div>
-          <DeleteDialog
-            itemsCount={1}
-            noun="这条随手记"
-            description={`「${title}」删除后无法恢复。`}
-            onConfirm={async () => {
-              const ok = await onDelete(note);
-              if (ok) {
-                onClose();
-              }
-            }}
-          >
-            <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive">
-              <Trash2Icon />
-              删除
-            </Button>
-          </DeleteDialog>
+          <Button variant="outline" onClick={() => onCopy(note)}>
+            <CopyIcon />
+            复制
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

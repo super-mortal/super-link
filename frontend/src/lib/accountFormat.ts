@@ -153,20 +153,7 @@ const PLATFORM_BRAND_RULES: { brandKey: PlatformBrandKey; aliases: string[]; col
  * 平台预设：有品牌图标的常用平台，作为账号弹窗的下拉候选。
  * 平台仍是自由文本（自定义平台可照常输入），预设只提供可选项。
  */
-export const PLATFORM_PRESETS = [
-  'GitHub',
-  'Google',
-  'Microsoft',
-  'X',
-  'Apple',
-  'AWS',
-  'Notion',
-  'Figma',
-  'Slack',
-  'Vercel',
-  'Supabase',
-  'Railway',
-];
+export const PLATFORM_PRESETS = ['GitHub', 'Google', 'Microsoft', 'X', 'Apple', 'Railway'];
 
 /** 未知平台的中性回退色：固定值，不用随机色（同一平台每次渲染颜色必须一致） */
 export const PLATFORM_BRAND_FALLBACK_CLASS = 'bg-muted-foreground';

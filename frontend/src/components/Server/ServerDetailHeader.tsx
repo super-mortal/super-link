@@ -1,7 +1,12 @@
 import { Clock, Pause, Pencil, Play, RotateCw, Server, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { ServerStatusBadge } from '@/components/Server/ServerStatusBadge.tsx';
-import { formatServerCapacity, formatServerLastReport, formatServerUptime } from '@/lib/serverFormat.ts';
+import {
+  formatServerCapacity,
+  formatServerCapacityParts,
+  formatServerLastReport,
+  formatServerUptime,
+} from '@/lib/serverFormat.ts';
 import type { ServerMetricsPointType, ServerWithStatusType } from '@/lib/types.ts';
 
 type ServerDetailHeaderProps = {
@@ -17,6 +22,8 @@ type ServerDetailHeaderProps = {
    * 离线时保留最后回传值；null（从未回传 / 无快照）时显示「内存 —」。
    */
   memTotal: number | null;
+  /** 磁盘总量（根盘 bytes，与详情页磁盘区同源）：供标题行规格徽章展示 */
+  diskTotal: number | null;
   /** 四个操作：编辑 / 重置 Token / 删除打开对应弹窗，暂停 / 恢复是直接动作（task15 接线到 store） */
   onEdit: () => void;
   onTogglePause: () => void;
@@ -52,6 +59,7 @@ export const ServerDetailHeader = ({
   server,
   snapshot,
   memTotal,
+  diskTotal,
   onEdit,
   onTogglePause,
   onResetToken,
@@ -60,8 +68,8 @@ export const ServerDetailHeader = ({
   const online = server.status === 'online';
   const paused = server.paused;
   const note = server.note.trim();
-  // 头部最多展示 50 字（R81），完整备注仍由 title 悬浮与编辑弹窗（上限 2000 字）承载
-  const noteExcerpt = note.length > 50 ? `${note.slice(0, 50)}…` : note;
+  const specMem = formatServerCapacityParts(memTotal);
+  const specDisk = formatServerCapacityParts(diskTotal);
 
   return (
     <div className="bg-card flex flex-wrap items-start justify-between gap-4 rounded-xl border p-5 max-[900px]:flex-col max-[900px]:items-stretch">
@@ -76,6 +84,23 @@ export const ServerDetailHeader = ({
               <span className="text-muted-foreground shrink-0 rounded border px-1.5 text-[11px]">{server.group}</span>
             ) : null}
             <ServerStatusBadge status={server.status} size="lg" />
+            {/* 规格大徽章：核数 / 内存 / 磁盘，数字加粗突出、单位弱化 */}
+            <span className="bg-secondary inline-flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-0.5 whitespace-nowrap">
+              <span className="inline-flex items-baseline gap-0.5">
+                <b className="text-[15px] font-semibold tabular-nums">{server.cpu_cores || '—'}</b>
+                <span className="text-muted-foreground text-[11px]">核</span>
+              </span>
+              <span className="bg-border h-3 w-px" aria-hidden="true" />
+              <span className="inline-flex items-baseline gap-0.5">
+                <b className="text-[15px] font-semibold tabular-nums">{specMem.value}</b>
+                <span className="text-muted-foreground text-[11px]">{specMem.unit}</span>
+              </span>
+              <span className="bg-border h-3 w-px" aria-hidden="true" />
+              <span className="inline-flex items-baseline gap-0.5">
+                <b className="text-[15px] font-semibold tabular-nums">{specDisk.value}</b>
+                <span className="text-muted-foreground text-[11px]">{specDisk.unit}</span>
+              </span>
+            </span>
           </div>
 
           <ServerSystemLine server={server} memTotal={memTotal} />
@@ -108,7 +133,7 @@ export const ServerDetailHeader = ({
       </div>
 
       {/* 右侧操作区 + 备注行（R71 / R81）：备注与按钮行同宽、左边缘对齐（w-0 min-w-full 不参与
-          列宽计算，列宽由按钮行决定），与按钮行留出上间距，展示截断到 50 字、title 悬浮全文；
+          列宽计算，列宽由按钮行决定），与按钮行留出上间距，最多展示两行、超出省略、title 悬浮全文；
           不显示标签与独立编辑按钮，编辑统一走上方「编辑」弹窗。 */}
       <div className="flex min-w-0 flex-col items-end gap-2 max-[900px]:w-full">
         <div className="flex flex-nowrap items-center gap-2">
@@ -135,11 +160,12 @@ export const ServerDetailHeader = ({
             <span className="hidden sm:inline">删除</span>
           </Button>
         </div>
+        {/* 备注最多两行，超出省略；两行高度与左侧信息块对齐，title 悬浮全文 */}
         <p
-          className="text-muted-foreground mt-1 w-0 min-w-full truncate text-left text-[13px]"
+          className="text-muted-foreground mt-1 line-clamp-2 min-h-[2.25rem] w-0 min-w-full text-left text-[13px] leading-[1.5] break-all"
           title={note || undefined}
         >
-          {noteExcerpt || '暂无备注'}
+          {note || '暂无备注'}
         </p>
       </div>
     </div>

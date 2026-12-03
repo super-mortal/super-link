@@ -28,7 +28,7 @@ class AccountPayload
 	 * notes 密文（见 parseCreate / parseUpdate），保证不再新增加密备注。
 	 *
 	 * 「其他」凭据（R89）是整组 JSON 数组 `[{ label, value }]` 的密文：
-	 * label ≤50 字、value ≤500 字、最多 20 条由前端在加密前校验——服务端没有 DEK，
+	 * label ≤50 字、value ≤500 字、最多 5 条由前端在加密前校验——服务端没有 DEK，
 	 * 看不到明文内容，只能校验密文结构与 nonce 长度。
 	 */
 	public const SECRET_FIELDS = ['password', 'totp', 'notes', 'other'];

@@ -31,12 +31,12 @@ export const ServerStatusBadge = ({ status, size = 'sm' }: ServerStatusBadgeProp
     <span
       className={cn(
         'inline-flex shrink-0 items-center gap-1.5 rounded font-medium whitespace-nowrap',
-        size === 'lg' ? 'px-2 py-1 text-[13px]' : 'px-1.5 py-0.5 text-xs',
+        size === 'lg' ? 'px-1.5 py-px text-[13px]' : 'px-1.5 py-px text-xs',
         meta.text,
         STATUS_BADGE_BG[status]
       )}
     >
-      <span className={cn('rounded-full', size === 'lg' ? 'size-2' : 'size-1.5', meta.dot)} />
+      <span className={cn('size-2 rounded-full', meta.dot)} />
       {meta.label}
     </span>
   );

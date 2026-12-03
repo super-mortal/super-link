@@ -7,7 +7,7 @@ import { Spinner } from '@/components/ui/spinner.tsx';
 import { CopySecretButton, PasswordMask, RevealSecretButton } from '@/components/Account/SecretButtons.tsx';
 import { TotpCode } from '@/components/Account/TotpCode.tsx';
 import { AccountOtherCredentials } from '@/components/Account/AccountOtherCredentials.tsx';
-import { formatAccountDate, formatRelativePast } from '@/lib/accountFormat.ts';
+import { formatAccountDate, formatPasswordAge } from '@/lib/accountFormat.ts';
 import { copySecret } from '@/lib/copySecret.ts';
 import { preferencesStore } from '@/store/preferencesStore.ts';
 import type { AccountSecretActionsType } from '@/hooks/useAccountSecretDecrypt.ts';
@@ -75,7 +75,7 @@ export const AccountCredentials = observer(
       void loadOther();
     }, [loadOther]);
 
-    const relativeChange = formatRelativePast(account.password_updated_at);
+    const passwordAge = formatPasswordAge(account);
 
     return (
       <Card>
@@ -110,7 +110,7 @@ export const AccountCredentials = observer(
                 )}
                 <span className="text-muted-foreground text-xs">
                   上次修改：{formatAccountDate(account.password_updated_at)}
-                  {relativeChange ? `（${relativeChange}改过）` : ''}
+                  {passwordAge ? ` · 已 ${passwordAge}` : ''}
                 </span>
                 <div className="ml-auto flex items-center gap-1">
                   <RevealSecretButton

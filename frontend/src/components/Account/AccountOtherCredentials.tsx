@@ -102,11 +102,12 @@ export const AccountOtherCredentials = ({
   const [label, setLabel] = useState('');
   const [value, setValue] = useState('');
   const [saving, setSaving] = useState(false);
+  /** 是否展开新增表单：空态只显示「暂无 + 添加」，避免详情页常驻一排输入框 */
+  const [adding, setAdding] = useState(false);
   /** 待删除条目的下标：null 表示没有待确认的删除 */
   const [pendingDelete, setPendingDelete] = useState<number | null>(null);
 
   const items = other ?? [];
-  const duplicateLabel = items.some((item) => item.label === label.trim());
   const disabled = saving || pending;
 
   const persist = async (next: AccountOtherCredentialType[], successMessage: string): Promise<boolean> => {
@@ -166,6 +167,7 @@ export const AccountOtherCredentials = ({
     if (saved) {
       setLabel('');
       setValue('');
+      setAdding(false);
     }
   };
 
@@ -198,12 +200,18 @@ export const AccountOtherCredentials = ({
             />
           ))}
         </div>
-      ) : !pending && !error ? (
-        <p className="text-muted-foreground text-sm">还没有其他凭据</p>
+      ) : !pending && !error && !adding ? (
+        <span className="text-muted-foreground text-[13px]">暂无</span>
       ) : null}
 
-      <div className="flex flex-col gap-1.5 rounded-md border p-2.5">
-        <div className="flex flex-col gap-2 sm:flex-row">
+      {adding ? (
+        <form
+          className="flex flex-col gap-2 sm:flex-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleAdd();
+          }}
+        >
           <Input
             value={label}
             onChange={(event) => setLabel(event.target.value)}
@@ -222,22 +230,33 @@ export const AccountOtherCredentials = ({
             disabled={disabled}
             className="min-w-0 flex-1"
           />
-          <Button
-            type="button"
-            size="sm"
-            className="shrink-0"
-            onClick={() => void handleAdd()}
-            disabled={disabled || items.length >= MAX_OTHER_CREDENTIALS}
-          >
+          <div className="flex shrink-0 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={disabled}
+              onClick={() => {
+                setAdding(false);
+                setLabel('');
+                setValue('');
+              }}
+            >
+              取消
+            </Button>
+            <Button type="submit" size="sm" disabled={disabled}>
+              保存
+            </Button>
+          </div>
+        </form>
+      ) : !pending && items.length < MAX_OTHER_CREDENTIALS ? (
+        <div className="flex justify-end">
+          <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)} disabled={disabled}>
             <Plus />
-            添加其他凭据
+            添加
           </Button>
         </div>
-        <p className="text-muted-foreground text-xs">
-          最多 {MAX_OTHER_CREDENTIALS} 条，标签 ≤ {MAX_OTHER_LABEL_LENGTH} 字、内容 ≤ {MAX_OTHER_VALUE_LENGTH} 字
-          {duplicateLabel ? '；已有同名标签，建议区分' : ''}
-        </p>
-      </div>
+      ) : null}
 
       <AlertDialog
         open={pendingDelete !== null}

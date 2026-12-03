@@ -76,19 +76,14 @@ export const AuthorizationDraftList = ({
 }: AuthorizationDraftListProps) => {
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-muted-foreground text-xs">共 {drafts.length} 条</span>
+      <div className="flex items-center justify-end">
         <Button type="button" size="sm" variant="outline" onClick={onAdd} disabled={disabled}>
           <Plus className="size-4" />
           添加一行
         </Button>
       </div>
 
-      {drafts.length === 0 ? (
-        <p className="text-muted-foreground rounded-md border border-dashed px-3 py-4 text-center text-xs">
-          还没有授权记录，可点「添加一行」补充
-        </p>
-      ) : (
+      {drafts.length === 0 ? null : (
         <div className="flex flex-col gap-2">
           {drafts.map((draft, index) => (
             <div key={draft.key} className="flex flex-col gap-3 rounded-lg border p-3">

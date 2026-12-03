@@ -28,7 +28,7 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
         {/* Token 与安装命令同构：块级代码块 flex:1 1 0 + min-w-0 承担超长内容（块内横向滚动，
           不再撑宽弹窗），复制按钮 shrink-0 固定在右侧、不换行占位（R55 / R60） */}
         <div className="flex min-w-0 items-center gap-2">
-          <code className="bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
+          <code className="no-scrollbar bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
             {token}
           </code>
           <Button
@@ -50,7 +50,7 @@ export const ServerTokenGuide = ({ token, installCommand }: { token: string; ins
           安装命令（一行，拷贝到被监控机器执行）
         </h3>
         <div className="flex min-w-0 items-center gap-2">
-          <code className="bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
+          <code className="no-scrollbar bg-muted block max-w-full min-w-0 flex-1 basis-0 overflow-x-auto rounded-md px-3 py-2 font-mono text-xs whitespace-nowrap select-all">
             {installCommand}
           </code>
           <Button

@@ -232,6 +232,15 @@ export const formatServerCapacity = (bytes: number | null | undefined): string =
   return `${formatCapacityValue(value)} ${unit}`;
 };
 
+/** 规格徽章用：数值与单位分开返回（如 { value: '8', unit: 'GB' }），缺失时 value 为「—」 */
+export const formatServerCapacityParts = (bytes: number | null | undefined): { value: string; unit: string } => {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) {
+    return { value: '—', unit: '' };
+  }
+  const { value, unit } = scaleCapacity(bytes);
+  return { value: formatCapacityValue(value), unit };
+};
+
 /**
  * 「已用 / 总量」紧凑写法（卡片 / 列表 / 详情共用，R65 / D3）：
  * 同单位只写一次（`5.8/8 GB`、`17.8/23.4 TB`），跨单位各带单位（`512 MB/1.5 TB`）；

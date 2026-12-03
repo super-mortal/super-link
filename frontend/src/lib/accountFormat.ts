@@ -5,7 +5,8 @@
  * 组件不直接写底层逻辑，便于复用与单独验证（dev-spec §9.7）。
  *
  * 时区说明：后端时间文本是 `Y-m-d H:i:s`（服务器本地时间，个人自托管部署通常与
- * 使用者同一时区），这里按浏览器本地时间解析；跨时区访问最多偏差数小时，
+ * 使用者同一时区），这里按浏览器本地时间解析；纯日期字段（`Y-m-d`）按本地零点
+ * 解析，避免被当成 UTC 零点后多算小时数。跨时区访问最多偏差数小时，
  * 不影响「N 天前」这类粗粒度展示与 365 天陈旧判定。
  */
 
@@ -20,14 +21,17 @@ export const PASSWORD_STALE_DAYS = 365;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const parseAccountDate = (value: string | null | undefined): Date | null => {
   if (!value) {
     return null;
   }
-  // 后端写的是 "YYYY-MM-DD HH:MM:SS"（空格分隔）：补 "T" 转 ISO 本地时间，
-  // 避免各浏览器对空格格式的解析分歧（Safari 按 UTC、Chrome 按本地）
-  const date = new Date(value.trim().replace(' ', 'T'));
+  const text = value.trim();
+  // 纯日期（如 password_updated_at 的 "YYYY-MM-DD"）在 JS 里会被当成 UTC 零点，
+  // 与浏览器本地时间相差数小时，导致「今天刚改的密码」显示成「N 小时前」；
+  // 这里显式按本地零点解析，日期类字段只做「天」粒度比较。
+  const date = new Date(DATE_ONLY_RE.test(text) ? `${text}T00:00:00` : text.replace(' ', 'T'));
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
@@ -72,6 +76,28 @@ export const passwordAgeDays = (account: AccountType): number | null => {
     return null;
   }
   return Math.max(0, Math.floor((Date.now() - date.getTime()) / DAY_MS));
+};
+
+/**
+ * 密码年龄的中文粗粒度文案（天 / 个月 / 年），与原型 `passwordAgeLabel` 同口径。
+ *
+ * `password_updated_at` 只精确到日期，展示「N 小时前」是没有意义的（且会把
+ * 日期按 UTC 零点解析后多算 8 小时），因此这里只按「天」粒度输出。
+ */
+export const formatPasswordAge = (account: AccountType): string | null => {
+  const days = passwordAgeDays(account);
+  if (days === null) {
+    return null;
+  }
+  if (days < 30) {
+    return `${days} 天`;
+  }
+  if (days < 365) {
+    return `${Math.floor(days / 30)} 个月`;
+  }
+  const years = Math.floor(days / 365);
+  const months = Math.floor((days % 365) / 30);
+  return months > 0 ? `${years} 年 ${months} 个月` : `${years} 年`;
 };
 
 /**
@@ -121,6 +147,25 @@ const PLATFORM_BRAND_RULES: { brandKey: PlatformBrandKey; aliases: string[]; col
   { brandKey: 'supabase', aliases: ['supabase'], colorClass: 'bg-emerald-500 dark:bg-emerald-400' },
   // tabler 暂无 Railway 品牌图标，头像按「品牌色底 + 首字母 R」渲染（非未知平台的中性回退）
   { brandKey: 'railway', aliases: ['railway'], colorClass: 'bg-violet-600 dark:bg-violet-400' },
+];
+
+/**
+ * 平台预设：有品牌图标的常用平台，作为账号弹窗的下拉候选。
+ * 平台仍是自由文本（自定义平台可照常输入），预设只提供可选项。
+ */
+export const PLATFORM_PRESETS = [
+  'GitHub',
+  'Google',
+  'Microsoft',
+  'X',
+  'Apple',
+  'AWS',
+  'Notion',
+  'Figma',
+  'Slack',
+  'Vercel',
+  'Supabase',
+  'Railway',
 ];
 
 /** 未知平台的中性回退色：固定值，不用随机色（同一平台每次渲染颜色必须一致） */

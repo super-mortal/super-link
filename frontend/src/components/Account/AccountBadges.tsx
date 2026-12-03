@@ -6,7 +6,7 @@ import type { AccountAuthorizationStatusType } from '@/lib/types.ts';
 export const PlatformBadge = ({ platform, className }: { platform: string; className?: string }) => (
   <span
     className={cn(
-      'bg-secondary text-secondary-foreground inline-flex max-w-40 min-w-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
+      'bg-secondary text-secondary-foreground inline-flex max-w-40 min-w-0 items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium',
       className
     )}
     title={platform}
@@ -24,19 +24,19 @@ export const PlatformBadge = ({ platform, className }: { platform: string; class
 export const TotpBadge = ({ enabled }: { enabled: boolean }) =>
   enabled ? (
     <span
-      className="bg-primary/10 text-primary inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+      className="inline-flex items-center gap-1 rounded-md border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300"
       title="已配置两步验证"
     >
-      <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-      2FA 已开启
+      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+      2FA
     </span>
   ) : (
     <span
-      className="bg-muted text-muted-foreground inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+      className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/12 px-1.5 py-0.5 text-[11px] text-amber-700 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300"
       title="未配置两步验证"
     >
-      <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-      2FA 未开启
+      <ShieldOff className="h-3 w-3" aria-hidden="true" />
+      未开 2FA
     </span>
   );
 

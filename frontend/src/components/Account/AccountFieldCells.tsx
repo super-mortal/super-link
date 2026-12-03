@@ -68,7 +68,7 @@ export const AccountPasswordCell = ({ row }: { row: Row<ModuleItemType> }) => {
 
 /**
  * 2FA 列（R43）：已配置 TOTP 时直接展示紧凑动态码（解密 / 计时复用 `AccountTotpCode`），
- * 未配置时只显示「2FA 未开启」状态徽章；列表 / 表格只在解锁态渲染，锁定态不会出现动态码。
+ * 未配置时只显示「未开 2FA」状态徽章；列表 / 表格只在解锁态渲染，锁定态不会出现动态码。
  */
 export const AccountTotpCell = ({ row }: { row: Row<ModuleItemType> }) => {
   const account = accountOf(row.original);

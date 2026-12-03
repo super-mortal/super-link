@@ -144,7 +144,7 @@ export const ServerCard = observer(({ server, onOpen, onOpenInstall }: ServerCar
       ) : null}
 
       {snapshot ? (
-        <div className="flex flex-col gap-2 px-4 pt-2 pb-3">
+        <div className="flex flex-col gap-1.5 px-4 pt-2 pb-3">
           <ServerMeterRow
             icon={<Cpu />}
             label="CPU"

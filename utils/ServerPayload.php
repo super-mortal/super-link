@@ -34,9 +34,9 @@ class ServerPayload
 	public const STATUS_PAUSED = 'paused';
 	public const STATUS_PENDING = 'pending';
 
-	/** 字段长度上限（与账号库同名字段对齐） */
+	/** 字段长度上限：名称与账号库同名字段对齐；备注为服务器用途短文本，上限 100 字 */
 	private const MAX_NAME_LENGTH = 190;
-	private const MAX_NOTE_LENGTH = 2000;
+	private const MAX_NOTE_LENGTH = 100;
 
 	/**
 	 * 解析并校验服务器 id（更新 / 删除共用）

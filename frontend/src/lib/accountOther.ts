@@ -11,7 +11,7 @@ import { getDek } from '@/lib/vaultSession.ts';
 import type { AccountOtherCredentialType, VaultSecretField } from '@/lib/types.ts';
 
 /** 条数与单条长度上限（R89） */
-export const MAX_OTHER_CREDENTIALS = 20;
+export const MAX_OTHER_CREDENTIALS = 5;
 export const MAX_OTHER_LABEL_LENGTH = 50;
 export const MAX_OTHER_VALUE_LENGTH = 500;
 
@@ -69,8 +69,7 @@ export const parseOtherCredentials = (plaintext: string): AccountOtherCredential
   }
   return parsed
     .map(normalizeCredential)
-    .filter((credential): credential is AccountOtherCredentialType => credential !== null)
-    .slice(0, MAX_OTHER_CREDENTIALS);
+    .filter((credential): credential is AccountOtherCredentialType => credential !== null);
 };
 
 /**

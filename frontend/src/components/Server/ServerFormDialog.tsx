@@ -37,9 +37,9 @@ import type { ServerCreateResultType, ServerWithStatusType } from '@/lib/types.t
  * 组件后内存态立即清理，不写入任何持久化存储；列表 / 详情 / toast 不出现 Token。
  */
 
-/** 长度上限与后端 ServerPayload 对齐（190 / 2000）：前端先拦，少一次无效请求 */
+/** 长度上限与后端 ServerPayload 对齐（190 / 100）：前端先拦，少一次无效请求 */
 const MAX_NAME_LENGTH = 190;
-const MAX_NOTE_LENGTH = 2000;
+const MAX_NOTE_LENGTH = 100;
 
 const serverFormSchema = z.object({
   // trim 先于 min：空白字符名称在前端就被判空（后端同样拒绝）

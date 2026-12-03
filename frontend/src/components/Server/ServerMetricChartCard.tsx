@@ -73,9 +73,9 @@ export const ServerMetricChartCard = ({ kind, points, hourly, tokens }: ServerMe
     : 100;
   const yTicks = isNet ? [0, yMax / 2, yMax] : [0, 50, 100];
 
-  // 横轴只放首 / 中 / 末三个刻度（原型 rangeLabels 三点口径）：24h / 30d 档点数远超卡片
-  // 像素宽度，密排标签必然重叠。取数据自身的首中末而非时间窗——agent 中途接入时数据
-  // 没铺满整个 range，轴范围应反映真实数据
+  // 横轴只放首 / 中 / 末三个等距刻度（与原型 rangeLabels 一致）：24h / 30d 档点数远超
+  // 卡片像素宽度，密排标签必然重叠。中间刻度取时间域中点而非数据自身的中间点——agent
+  // 中途接入或数据有空洞时，数据中间点会贴近首 / 末刻度，导致两个时间标签重叠
   const xTicks = useMemo(() => {
     if (sampled.length === 0) {
       return [];
@@ -83,7 +83,9 @@ export const ServerMetricChartCard = ({ kind, points, hourly, tokens }: ServerMe
     if (sampled.length === 1) {
       return [sampled[0].ts];
     }
-    return [sampled[0].ts, sampled[Math.floor((sampled.length - 1) / 2)].ts, sampled[sampled.length - 1].ts];
+    const min = Math.min(sampled[0].ts, sampled[sampled.length - 1].ts);
+    const max = Math.max(sampled[0].ts, sampled[sampled.length - 1].ts);
+    return [min, Math.round((min + max) / 2), max];
   }, [sampled]);
 
   const formatValue = (value: number) => (isNet ? `${value.toFixed(1)} MB/s` : `${value.toFixed(1)}%`);

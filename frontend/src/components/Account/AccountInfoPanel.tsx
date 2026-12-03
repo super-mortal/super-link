@@ -1,7 +1,9 @@
-import { type ReactNode, useContext } from 'react';
+import { type ComponentType, type ReactNode, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { CheckCircle2, Clock, Share2, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.tsx';
-import { formatAccountDate, passwordAgeDays, PASSWORD_STALE_DAYS } from '@/lib/accountFormat.ts';
+import { cn } from '@/lib/utils.ts';
+import { formatAccountDate, formatPasswordAge, passwordAgeDays } from '@/lib/accountFormat.ts';
 import { normalizedSourceURL } from '@/components/Table/Fields/moduleItem.ts';
 import { StoreContext } from '@/store/storeContext.ts';
 import type { AccountDetailType } from '@/lib/types.ts';
@@ -11,6 +13,38 @@ const InfoRow = ({ label, children }: { label: string; children: ReactNode }) =>
   <div className="flex justify-between gap-3">
     <span className="text-muted-foreground shrink-0">{label}</span>
     <span className="min-w-0 text-right">{children}</span>
+  </div>
+);
+
+type SecurityTone = 'ok' | 'mid' | 'warn';
+
+/** 账号状态行：圆形图标 + 标题 + 一句状态，与原型 `sec-list / sec-row` 同版式 */
+const SecurityRow = ({
+  tone,
+  icon: Icon,
+  title,
+  detail,
+}: {
+  tone: SecurityTone;
+  icon: ComponentType<{ className?: string }>;
+  title: string;
+  detail: string;
+}) => (
+  <div className="flex items-start gap-2">
+    <span
+      className={cn(
+        'flex size-5 shrink-0 items-center justify-center rounded-full',
+        tone === 'ok' && 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+        tone === 'mid' && 'bg-amber-500/14 text-amber-700 dark:text-amber-300',
+        tone === 'warn' && 'bg-red-500/12 text-red-700 dark:text-red-300'
+      )}
+    >
+      <Icon className="size-3.5" />
+    </span>
+    <div className="flex min-w-0 flex-col gap-px">
+      <b className="text-xs font-medium">{title}</b>
+      <small className="text-muted-foreground text-[11px] leading-normal">{detail}</small>
+    </div>
   </div>
 );
 
@@ -28,6 +62,7 @@ export const AccountInfoPanel = ({ account }: { account: AccountDetailType }) =>
   const hasPassword = Boolean(account.secrets?.password);
   const hasTotp = Boolean(account.secrets?.totp);
   const ageDays = passwordAgeDays(account);
+  const passwordAge = formatPasswordAge(account);
   const loginViaID = account.login_via_account_id ?? null;
   const loginViaName = loginViaID
     ? (store.accounts.find((item) => item.id === loginViaID)?.name ?? `账号 #${loginViaID}`)
@@ -85,27 +120,29 @@ export const AccountInfoPanel = ({ account }: { account: AccountDetailType }) =>
         <CardHeader>
           <CardTitle className="text-base">账号状态</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-[13px]">
-          <InfoRow label="两步验证">
-            {hasTotp ? '已开启' : <span className="text-muted-foreground">未开启</span>}
-          </InfoRow>
-          <InfoRow label="密码">
-            {hasPassword ? (
-              ageDays !== null ? (
-                `${ageDays} 天未修改`
-              ) : (
-                <span className="text-muted-foreground">修改时间未知</span>
-              )
-            ) : (
-              <span className="text-muted-foreground">未设置密码</span>
-            )}
-          </InfoRow>
-          {ageDays !== null && ageDays > PASSWORD_STALE_DAYS && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
-              密码已超过 {PASSWORD_STALE_DAYS} 天未修改，建议尽快更换
-            </p>
+        <CardContent className="flex flex-col gap-2">
+          <SecurityRow
+            tone={hasTotp ? 'ok' : 'warn'}
+            icon={hasTotp ? ShieldCheck : ShieldAlert}
+            title="两步验证"
+            detail={hasTotp ? '已开启 TOTP' : '尚未开启'}
+          />
+          {hasPassword ? (
+            <SecurityRow
+              tone={ageDays !== null && ageDays > 365 ? 'warn' : ageDays !== null && ageDays > 180 ? 'mid' : 'ok'}
+              icon={ageDays !== null && ageDays > 365 ? Clock : CheckCircle2}
+              title="密码年龄"
+              detail={`${passwordAge ?? '—'}未更换`}
+            />
+          ) : (
+            <SecurityRow tone="warn" icon={ShieldAlert} title="密码" detail="未设置密码" />
           )}
-          <InfoRow label="授权数量">{account.authorizations.length} 条</InfoRow>
+          <SecurityRow
+            tone="ok"
+            icon={Share2}
+            title="授权关系"
+            detail={`${account.authorizations.length} 个站点使用此账号`}
+          />
         </CardContent>
       </Card>
     </div>

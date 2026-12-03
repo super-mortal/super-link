@@ -3,15 +3,10 @@ import { Eye, EyeOff, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Textarea } from '@/components/ui/textarea.tsx';
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from '@/components/ui/combobox.tsx';
+import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from '@/components/ui/combobox.tsx';
+import { AccountAvatar } from '@/components/Account/AccountAvatar.tsx';
 import { AccountFormField } from '@/components/Account/AccountFormField.tsx';
+import { PLATFORM_PRESETS } from '@/lib/accountFormat.ts';
 import { generatePassword } from '@/lib/vaultCrypto.ts';
 import {
   MAX_OTHER_CREDENTIALS,
@@ -90,18 +85,25 @@ const PlatformCombobox = ({
   /** null = 本轮展开尚未输入（展示全部候选）；用户输入后为当前关键字 */
   const [typedQuery, setTypedQuery] = useState<string | null>(null);
 
+  // 预设平台始终可选；会话里出现过的自定义平台追加在后（忽略大小写去重）
+  const mergedOptions = useMemo(() => {
+    const seen = new Set(PLATFORM_PRESETS.map((item) => item.toLowerCase()));
+    const extra = options.map((item) => item.trim()).filter((item) => item && !seen.has(item.toLowerCase()));
+    return [...PLATFORM_PRESETS, ...extra];
+  }, [options]);
+
   const filteredOptions = useMemo(() => {
     const keyword = typedQuery?.trim().toLowerCase();
     if (!keyword) {
-      return options;
+      return mergedOptions;
     }
-    return options.filter((option) => option.toLowerCase().includes(keyword));
-  }, [options, typedQuery]);
+    return mergedOptions.filter((option) => option.toLowerCase().includes(keyword));
+  }, [mergedOptions, typedQuery]);
 
   return (
     <Combobox
       modal
-      items={options}
+      items={mergedOptions}
       filteredItems={filteredOptions}
       value={value}
       onValueChange={(next) => onChange(next ?? '')}
@@ -134,11 +136,13 @@ const PlatformCombobox = ({
         <ComboboxList>
           {(item: string) => (
             <ComboboxItem key={item} value={item}>
-              {item}
+              <span className="flex min-w-0 items-center gap-2">
+                <AccountAvatar platform={item} className="size-5 rounded-md" />
+                <span className="truncate">{item}</span>
+              </span>
             </ComboboxItem>
           )}
         </ComboboxList>
-        <ComboboxEmpty>可直接输入平台名称</ComboboxEmpty>
       </ComboboxContent>
     </Combobox>
   );
@@ -182,13 +186,7 @@ export const BasicInfoFields = ({
         />
       </AccountFormField>
 
-      <AccountFormField
-        label="平台"
-        htmlFor="account-platform"
-        required
-        error={errors.platform}
-        hint={platformOptions.length > 0 ? '可输入新平台，也可从建议值选择' : '暂无已有平台，可直接输入'}
-      >
+      <AccountFormField label="平台" htmlFor="account-platform" required error={errors.platform}>
         <PlatformCombobox
           id="account-platform"
           value={values.platform}
@@ -211,14 +209,14 @@ export const BasicInfoFields = ({
         />
       </AccountFormField>
 
-      <AccountFormField label="密码" htmlFor="account-password" hint="可为空，如通过第三方登录的账号不需要存密码">
+      <AccountFormField label="密码" htmlFor="account-password">
         <div className="flex items-center gap-1.5">
           <Input
             id="account-password"
             type={passwordVisible ? 'text' : 'password'}
             value={values.password}
             onChange={(event) => onChange('password', event.target.value)}
-            placeholder="输入或生成一个强密码"
+            placeholder="输入或生成一个强密码，可留空"
             // new-password：避免浏览器把已存密码自动填进来，掩盖用户真实输入
             autoComplete="new-password"
             disabled={disabled}
@@ -287,20 +285,14 @@ export const TotpFields = ({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <AccountFormField
-        label="TOTP Secret"
-        htmlFor="account-totp-secret"
-        className="sm:col-span-2"
-        error={errors.totp}
-        hint="Base32 密钥，留空表示不开启两步验证"
-      >
+      <AccountFormField label="TOTP Secret" htmlFor="account-totp-secret" className="sm:col-span-2" error={errors.totp}>
         <div className="flex items-center gap-1.5">
           <Input
             id="account-totp-secret"
             type={secretVisible ? 'text' : 'password'}
             value={values.totpSecret}
             onChange={(event) => onChange('totpSecret', event.target.value)}
-            placeholder="如 JBSWY3DPEHPK3PXP"
+            placeholder="Base32 密钥，留空不开启"
             autoComplete="off"
             disabled={disabled}
             className="min-w-0 flex-1 font-mono"
@@ -332,11 +324,7 @@ export const NotesField = ({
   onChange: ChangeHandlerType;
   disabled: boolean;
 }) => (
-  <AccountFormField
-    label="备注"
-    htmlFor="account-notes"
-    hint="恢复方式、安全问题、备用邮箱等；备注以明文保存在本地数据库"
-  >
+  <AccountFormField label="备注" htmlFor="account-notes">
     <Textarea
       id="account-notes"
       rows={4}
@@ -372,10 +360,7 @@ export const OtherCredentialsFields = ({
   onRemove: (key: string) => void;
 }) => (
   <div className="flex flex-col gap-2.5">
-    <div className="flex items-center justify-between gap-2">
-      <span className="text-muted-foreground text-xs">
-        共 {drafts.length} / {MAX_OTHER_CREDENTIALS} 条
-      </span>
+    <div className="flex items-center justify-end">
       <Button
         type="button"
         variant="outline"
@@ -387,10 +372,6 @@ export const OtherCredentialsFields = ({
         添加
       </Button>
     </div>
-
-    {drafts.length === 0 ? (
-      <p className="text-muted-foreground text-xs">还没有其他凭据，可添加 API Key、恢复码、PIN 等。</p>
-    ) : null}
 
     {drafts.map((draft) => (
       <div key={draft.key} className="flex flex-col gap-2 rounded-md border p-2.5 sm:flex-row sm:items-start">
@@ -429,10 +410,5 @@ export const OtherCredentialsFields = ({
         {errors[draft.key] ? <p className="text-destructive text-xs sm:basis-full">{errors[draft.key]}</p> : null}
       </div>
     ))}
-
-    <p className="text-muted-foreground text-xs">
-      标签可重复（建议区分）；最多 {MAX_OTHER_CREDENTIALS} 条，标签 ≤ {MAX_OTHER_LABEL_LENGTH} 字、内容 ≤{' '}
-      {MAX_OTHER_VALUE_LENGTH} 字
-    </p>
   </div>
 );

@@ -230,7 +230,7 @@ class MainStore {
   /** 账号分组字典：来自服务端 GET /api/account-groups（含每组账号数），不再从账号列表派生 */
   accountGroups: GroupDictItemType[] = [];
   /**
-   * 会话内出现过的平台（R32）：平台输入候选的唯一来源，不再使用写死的品牌预设。
+   * 会话内出现过的平台（R32）：与 `PLATFORM_PRESETS` 固定预设合并后作为平台输入候选。
    *
    * `accounts` 是「带筛选条件的结果」，直接派生会把候选缩小到当前筛选的平台；
    * 因此每次 fetchAccounts 成功都把当次结果的平台合并进这个累积集合（只增不减）。

@@ -587,6 +587,12 @@ export const AccountDialog = observer(
       setAuthorizationErrors(nextDraftErrors);
       setOtherErrors(nextOtherErrors);
 
+      // 历史账号可能超过新上限：不静默丢弃，要求先手动删到上限内
+      if (otherDraftsToCredentials(otherDrafts).length > MAX_OTHER_CREDENTIALS) {
+        toast.error(`其他凭据最多 ${MAX_OTHER_CREDENTIALS} 条，请删除多余项`, { position: 'top-center' });
+        return false;
+      }
+
       return (
         Object.values(nextErrors).every((message) => message === null) &&
         Object.values(nextDraftErrors).every((message) => message === null) &&
@@ -738,11 +744,6 @@ export const AccountDialog = observer(
         <DialogContent className="sm:max-w-[640px]" aria-describedby={undefined}>
           <DialogHeader>
             <DialogTitle className="text-base">{isEdit ? '编辑账号' : '添加账号'}</DialogTitle>
-            <p className="text-muted-foreground text-xs">
-              {isEdit
-                ? '未修改的密码 / 2FA / 其他凭据保持原值，不会重新加密；备注以明文保存'
-                : '密码可为空（如第三方登录账号）；密码、2FA 与其他凭据在浏览器本地加密，备注明文保存'}
-            </p>
           </DialogHeader>
 
           {loading ? (
@@ -767,7 +768,7 @@ export const AccountDialog = observer(
                 <TotpFields values={form} onChange={updateField} errors={errors} disabled={busy} />
               </DialogSection>
 
-              <DialogSection icon={<ListPlus />} title="其他凭据" hint="随「保存账号」一起提交">
+              <DialogSection icon={<ListPlus />} title="其他凭据">
                 <OtherCredentialsFields
                   drafts={otherDrafts}
                   errors={otherErrors}
@@ -778,7 +779,7 @@ export const AccountDialog = observer(
                 />
               </DialogSection>
 
-              <DialogSection icon={<Share2 />} title="授权关系" hint="随「保存账号」一起提交">
+              <DialogSection icon={<Share2 />} title="授权关系">
                 <AuthorizationDraftList
                   drafts={authorizationDrafts}
                   errors={authorizationErrors}

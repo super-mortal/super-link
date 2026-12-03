@@ -118,6 +118,8 @@ export const TrendChart = ({
           tick={{ fontSize: 10, fill: tokens.axis }}
           axisLine={false}
           tickLine={false}
+          // 首末刻度不贴边，避免标签被卡片裁切或与边缘内容挤在一起
+          padding={{ left: 10, right: 10 }}
         />
         <YAxis
           ticks={yTicks}

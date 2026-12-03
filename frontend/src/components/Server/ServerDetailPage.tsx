@@ -306,6 +306,7 @@ export const ServerDetailPage = observer(() => {
                 server={detail.server}
                 snapshot={snapshot}
                 memTotal={memTotal}
+                diskTotal={diskTotal}
                 onEdit={() => setEditOpen(true)}
                 onTogglePause={() => void handleTogglePause()}
                 onResetToken={() => {

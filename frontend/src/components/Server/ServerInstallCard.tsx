@@ -92,23 +92,29 @@ export const ServerInstallCard = ({ server, onResetForCopy }: ServerInstallCardP
 
   return (
     <Card>
-      {/* 头部改为 flex-wrap：窄列时两个长文字按钮换行到下一行，标题不被 grid 右列挤成竖排（R79） */}
+      {/* 头部改为 flex-wrap：窄列时两个长文字按钮换行到下一行，标题不被 grid 右列挤成竖排（R79）；
+          操作区占满剩余宽度、按钮等分，换行后不留下左侧空白 */}
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle className="text-base whitespace-nowrap">接入信息</CardTitle>
-        <CardAction className="ml-auto flex flex-wrap items-center justify-end gap-2 self-center">
-          <Button variant="outline" size="sm" onClick={() => handleCopy('install')}>
+        <CardAction className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 whitespace-nowrap"
+            onClick={() => handleCopy('install')}
+          >
             <Copy />
             复制安装命令
           </Button>
-          <Button variant="outline" size="sm" onClick={() => handleCopy('prompt')}>
+          <Button variant="outline" size="sm" className="flex-1 whitespace-nowrap" onClick={() => handleCopy('prompt')}>
             <Sparkles />
             复制 AI 提示词
           </Button>
         </CardAction>
       </CardHeader>
       <CardContent>
-        {/* 块级代码块 + 块内横向滚动：模板里的 Hub 地址可能很长，不能撑宽卡片（R55） */}
-        <code className="bg-muted block max-w-full overflow-x-auto rounded-md px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-nowrap">
+        {/* 块级代码块 + 块内横向滚动：模板里的 Hub 地址可能很长，不能撑宽卡片（R55）；滚动条隐藏保持外观整洁 */}
+        <code className="no-scrollbar bg-muted block max-w-full overflow-x-auto rounded-md px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-nowrap">
           {installCommand}
         </code>
       </CardContent>
